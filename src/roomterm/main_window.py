@@ -36,8 +36,10 @@ class MainWindow(CustomTitleBarWindow):
         self._last_focused = ""
         self.session: str | None = None  # The named session it belongs to.
         self.slot = 0
+        self._session_name = ""
+        self.name = ""  # Empty unless the user chose one.
         self._shown_scheme: str | None = None
-        self.setWindowTitle("RoomTerm")
+        self._update_title()
         self.resize(1200, 700)
 
         self.dock_manager = ads.CDockManager(self)
@@ -51,6 +53,7 @@ class MainWindow(CustomTitleBarWindow):
             "close_pane": self.close_current_pane,
             "rename_tab": lambda: self.rename_pane(self.focused_pane()),
             "new_window": manager.open_window,
+            "rename_window": self.rename,
             "sessions": lambda: manager.show_sessions(self),
             "settings": self.open_settings,
             "restart": lambda: manager.quit(restart=True),
@@ -73,6 +76,7 @@ class MainWindow(CustomTitleBarWindow):
         self.title_bar.add_tool(self._commands["split_down"])
         self.title_bar.set_settings_action(self._commands["settings"])
         app_menu = QMenu(self)
+        app_menu.addAction(self._commands["rename_window"])
         app_menu.addAction(self._commands["sessions"])
         app_menu.addSeparator()
         app_menu.addAction(self._commands["restart"])
@@ -265,11 +269,26 @@ class MainWindow(CustomTitleBarWindow):
 
     def set_session(self, session: str | None, slot: int = 0, name: str = "") -> None:
         """Make this one of the windows of a named session, or of none."""
-        self.session, self.slot = session, slot
+        self.session, self.slot, self._session_name = session, slot, name
+        self._update_title()
+
+    def rename(self) -> None:
+        name, accepted = QInputDialog.getText(
+            self, "RoomTerm", tr("Name of the window (may be empty):"), text=self.name
+        )
+        if accepted:
+            self.name = name.strip()
+            self._update_title()
+
+    def _update_title(self) -> None:
+        """The title is what the taskbar shows."""
+        name = self.name or self._session_name
         self.setWindowTitle(f"{name} - RoomTerm" if name else "RoomTerm")
 
     def restore(self, saved: SavedWindow) -> None:
         """Reopen the saved panes, each with a new shell."""
+        self.name = saved.name
+        self._update_title()
         self.restoreGeometry(saved.geometry)
         for pane in saved.panes:
             profile = self.manager.profiles.find(pane.profile)
@@ -309,6 +328,7 @@ class MainWindow(CustomTitleBarWindow):
             focused=focused.objectName() if focused else None,
             session=self.session,
             slot=self.slot,
+            name=self.name,
         )
 
     def close_current_pane(self) -> None:

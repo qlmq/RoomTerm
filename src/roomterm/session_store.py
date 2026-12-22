@@ -31,6 +31,7 @@ class SavedWindow:
     # The named session this window belongs to, and which of its windows it is.
     session: str | None = None
     slot: int = 0
+    name: str = ""  # Empty unless the user chose one.
 
 
 def save_session(path: Path, windows: list[SavedWindow]) -> None:
@@ -69,6 +70,7 @@ def window_to_json(window: SavedWindow) -> dict:
         "focused": window.focused,
         "session": window.session,
         "slot": window.slot,
+        "name": window.name,
     }
 
 
@@ -84,4 +86,5 @@ def window_from_json(data: dict) -> SavedWindow:
         focused=data.get("focused"),
         session=data.get("session"),
         slot=int(data.get("slot", 0)),
+        name=str(data.get("name", "")),
     )

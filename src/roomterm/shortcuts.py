@@ -32,6 +32,7 @@ def commands() -> list[Command]:
         Command("close_pane", tr("Close pane"), "Ctrl+Shift+W"),
         Command("rename_tab", tr("Rename tab...")),
         Command("new_window", tr("New window")),
+        Command("rename_window", tr("Rename window...")),
         Command("sessions", tr("Sessions...")),
         Command("settings", tr("Settings"), "Ctrl+,"),
         # Without a default, since pressing them by mistake ends every shell.

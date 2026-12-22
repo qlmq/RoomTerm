@@ -37,13 +37,15 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
 
-All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
+All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
 
 Drag a tab to move it, to group it with other tabs, or to detach it. The tab's context menu can detach it as well.
 
 To rename a tab, double-click it or choose "Rename tab..." from its context menu. Leave the name empty to go back to the automatic one. Names are kept for the next start and in sessions.
 
-Click the icon at the top left for a menu to restart or quit RoomTerm. Both apply to all windows, and ask first if Claude Code is working. The window's close button closes only that window.
+Click the icon at the top left for a menu of the window and RoomTerm itself. "Rename window..." gives the window a name, which the taskbar shows so that you can tell your windows apart. It is kept like the names of tabs.
+
+The menu also restarts or quits RoomTerm. Both apply to all windows, and ask first if Claude Code is working. The window's close button closes only that window.
 
 Panes cannot be moved to another window.
 
@@ -77,7 +79,7 @@ To add a color scheme, add it to `src/roomterm/color_schemes.json` in the same f
 
 ## Saving and restoring
 
-The position of the open windows and the layout, tab names, shells and current folders of their panes are saved to `data/session.json` and restored at the next start. They are saved on exit, and every 30 seconds if anything changed. Windows you closed earlier are not restored, except those closed within 3 seconds before the last one.
+The position and names of the open windows and the layout, tab names, shells and current folders of their panes are saved to `data/session.json` and restored at the next start. They are saved on exit, and every 30 seconds if anything changed. Windows you closed earlier are not restored, except those closed within 3 seconds before the last one.
 
 The shells are started anew, so running programs and the contents of the screen do not come back.
 

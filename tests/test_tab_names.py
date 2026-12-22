@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMenu
 
 from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.session_dialog import _summary
-from roomterm.session_store import SavedPane
+from roomterm.session_store import SavedPane, SavedWindow
 from roomterm.window_manager import WindowManager
 from qt_wait import pause, wait_until
 
@@ -128,4 +128,7 @@ def test_session_is_described_by_chosen_names():
     def saved(title, cwd=r"C:\Dev\Project"):
         return SavedPane("pane-1", title, "Shell", cwd)
 
-    assert _summary([saved("Shell (2)"), saved("Logs"), saved("Shell", None)]) == "Project, Logs, Shell"
+    panes = [saved("Shell (2)"), saved("Logs"), saved("Shell", None)]
+    unnamed = SavedWindow(b"", b"", panes)
+    assert _summary([unnamed]) == "Project, Logs, Shell"
+    assert _summary([SavedWindow(b"", b"", panes, name="Work"), unnamed]) == "Work, Project, Logs, ..."

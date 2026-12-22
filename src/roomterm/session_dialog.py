@@ -158,7 +158,8 @@ class SessionDialog(QDialog):
             kept = self._kept(window)
             working = {dock.objectName() for owner, dock in busy if owner is window}
             details = tr("Claude Code is working") if working else ""
-            self._add(opened, window, kept.name if kept else "", details, [state], working)
+            name = window.name or (kept.name if kept else "")  # As in the taskbar.
+            self._add(opened, window, name, details, [state], working)
         sessions = manager.library.sessions()
         named = self._section(tr("Saved sessions"))
         automatic = self._section(tr("Saved automatically"))
@@ -198,7 +199,7 @@ class SessionDialog(QDialog):
         working: set[str] = frozenset(),
     ) -> None:
         panes = [pane for window in windows for pane in window.panes]
-        item = QTreeWidgetItem(section, [name or _summary(panes), details])
+        item = QTreeWidgetItem(section, [name or _summary(windows), details])
         item.setData(0, _ENTRY, entry)
         item.setSizeHint(0, QSize(0, 28))
         profiles = self._manager.profiles
@@ -210,7 +211,8 @@ class SessionDialog(QDialog):
             child = QTreeWidgetItem(item, [text, note])
             child.setIcon(0, theme.shell_icon(profiles.find(pane.profile)))
             child.setSizeHint(0, QSize(0, 26))
-        texts = [item.text(0), *(item.child(n).text(0) for n in range(item.childCount()))]
+        texts = [item.text(0), *(window.name for window in windows)]
+        texts += (item.child(n).text(0) for n in range(item.childCount()))
         item.setData(0, _TEXT, "\n".join(texts).casefold())
 
     def _entries(self) -> list[QTreeWidgetItem]:
@@ -253,9 +255,13 @@ def _key(entry: MainWindow | KeptSession | None) -> object:
     return entry.id if isinstance(entry, KeptSession) else entry
 
 
-def _summary(panes: list[SavedPane]) -> str:
-    """A name for windows without one, made of the names of their panes."""
-    names = dict.fromkeys(_pane_name(pane) for pane in panes)
+def _summary(windows: list[SavedWindow]) -> str:
+    """A name for an entry without one, made of the names of its windows or, for those
+    without, of their panes."""
+    names: dict[str, None] = {}
+    for window in windows:
+        found = [window.name] if window.name else map(_pane_name, window.panes)
+        names |= dict.fromkeys(found)
     shown = ", ".join(list(names)[:_NAMES_SHOWN])
     return f"{shown}, ..." if len(names) > _NAMES_SHOWN else shown or tr("Empty window")
 
