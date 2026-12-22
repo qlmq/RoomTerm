@@ -4,6 +4,8 @@ English | [日本語](docs/README.ja.md)
 
 A terminal for Windows whose panes you can dock and arrange freely (an early prototype).
 
+![RoomTerm with an editor, a test run and a Git log in docked panes](docs/images/screenshot.png)
+
 ## Requirements
 
 - Windows 11 (the only version it has been tried on)

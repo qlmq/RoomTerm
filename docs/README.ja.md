@@ -4,6 +4,8 @@
 
 ドッキングウィンドウで自由にレイアウトできる Windows 用ターミナル（試作段階）。
 
+![エディター、テストの結果、Git のログをペインに並べた RoomTerm](images/screenshot.png)
+
 ## 必要なもの
 
 - Windows 11（動作を確認しているのは Windows 11 だけです）
