@@ -102,3 +102,26 @@ def test_settings_page(window):
     page = SettingsDialog(window, window.manager.profiles).pages[4]
     page._reset()
     assert texts(page._keys) == DEFAULTS and page.values() == {shortcuts.SETTING: {}}
+
+
+def test_enter_with_modifiers_reaches_programs_that_know_it(window):
+    terminal = window.terminals()[0]
+    typed = record_input(terminal)
+    # The shell would answer with a new prompt.
+    terminal._host.input_received.disconnect(terminal.session.write)
+
+    def press_all():
+        typed.clear()
+        for keys in ("Return", "Shift+Return", "Ctrl+Return", "Alt+Return"):
+            press(terminal, keys)
+        return list(typed)
+
+    plain = ["\r", "\r", "\r", "\x1b\r"]
+    assert press_all() == plain
+    terminal._host.output.emit("\x1b[?u")  # What such a program asks when it starts.
+    pause(100)
+    assert press_all() == ["\r", "\x1b[13;2u", "\x1b[13;5u", "\x1b\r"]
+    # The prompt of the shell.
+    terminal._host.output.emit("\x1b]9;9;C:\\Windows\x1b\\")
+    assert wait_until(lambda: terminal.cwd == "C:\\Windows")
+    assert press_all() == plain

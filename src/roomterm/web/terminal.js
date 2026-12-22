@@ -70,7 +70,16 @@ new QWebChannel(qt.webChannelTransport, (channel) => {
   };
   const paste = () => host.clipboardText((text) => text && term.paste(text));
 
-  // Keys changed here also go into _COPY_AND_PASTE in shortcuts.py.
+  // Whether the program can tell Shift+Enter from Enter. Those that can ask for the keys
+  // of the kitty keyboard protocol. They get no answer, as the rest of the protocol is
+  // not supported, but understand its keys all the same.
+  let knowsEnterKeys = false;
+  term.parser.registerCsiHandler({ prefix: "?", final: "u" }, () => {
+    knowsEnterKeys = true;
+    return true;
+  });
+
+  // Copy and paste keys changed here also go into _COPY_AND_PASTE in shortcuts.py.
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown" || event.isComposing) return true;
     const ctrl = event.ctrlKey && !event.altKey;
@@ -83,6 +92,12 @@ new QWebChannel(qt.webChannelTransport, (channel) => {
         (event.shiftKey && !event.ctrlKey && event.code === "Insert")) {
       event.preventDefault();
       paste();
+      return false;
+    }
+    if (knowsEnterKeys && event.key === "Enter" && (event.shiftKey || event.ctrlKey)) {
+      event.preventDefault();
+      const modifiers = 1 + event.shiftKey + 2 * event.altKey + 4 * event.ctrlKey;
+      term.input(`\x1b[13;${modifiers}u`);
       return false;
     }
     return true;
@@ -102,6 +117,7 @@ new QWebChannel(qt.webChannelTransport, (channel) => {
   // 9;4 for progress, are not handled.
   term.parser.registerOscHandler(9, (data) => {
     if (!data.startsWith("9;")) return false;
+    knowsEnterKeys = false; // The program has ended: this comes with the prompt.
     host.folder(data.slice(2));
     return true;
   });

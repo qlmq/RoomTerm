@@ -39,6 +39,19 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 
 All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
 
+Claude Code, and other programs that ask for it, can tell Shift+Enter and Ctrl+Enter from Enter. In Claude Code, Shift+Enter starts a new line. You can change that in [its own key bindings](https://code.claude.com/docs/en/keybindings), `~/.claude/keybindings.json`. For example, to start a new line with Enter and send with Shift+Enter:
+
+```json
+{
+  "bindings": [
+    {
+      "context": "Chat",
+      "bindings": { "enter": "chat:newline", "shift+enter": "chat:submit" }
+    }
+  ]
+}
+```
+
 Drag a tab to move it, to group it with other tabs, or to detach it. The tab's context menu can detach it as well.
 
 To rename a tab, double-click it or choose "Rename tab..." from its context menu. Leave the name empty to go back to the automatic one. Names are kept for the next start and in sessions.

@@ -39,6 +39,19 @@ uv run roomterm
 
 コピーと貼り付け以外のキーは、設定画面の「Shortcuts」で変えられます。タブとウィンドウの名前の変更、新しいウィンドウ、セッションマネージャー、再起動、終了にもキーを割り当てられます（最初は割り当てなし）。割り当てたキーは、ターミナルの中のプログラムには届かなくなります。
 
+Claude Code など、対応を問い合わせてくるプログラムには、Shift+Enter と Ctrl+Enter を Enter と区別して送ります。Claude Code では Shift+Enter で改行できます。変えたいときは、[Claude Code 側のキー設定](https://code.claude.com/docs/en/keybindings)（`~/.claude/keybindings.json`）で指定します。たとえば、Enter で改行し、Shift+Enter で送信するには次のように書きます。
+
+```json
+{
+  "bindings": [
+    {
+      "context": "Chat",
+      "bindings": { "enter": "chat:newline", "shift+enter": "chat:submit" }
+    }
+  ]
+}
+```
+
 タブをドラッグすると、移動・タブ化・切り離しができます。タブの右クリックメニューからも切り離せます。
 
 タブをダブルクリックするか、右クリックメニューの「タブの名前を変更...」を選ぶと、名前を変えられます。空にすると自動の名前に戻ります。変えた名前は、次回の起動やセッションを開いたときにも復元します。
