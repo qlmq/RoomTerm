@@ -172,3 +172,21 @@ def test_rows_of_the_settings_lists_do_not_overlap(window):
             rows = [view.visualItemRect(view.item(row)) for row in range(view.count())]
             assert all(a.bottom() < b.top() for a, b in zip(rows, rows[1:])), (name, index)
         dialog.reject()
+
+
+def test_idle_terminal_is_drawn_again_after_a_change(window):
+    """What is drawn right at the change does not always reach the screen."""
+    settings.update({"cursor_blink": False})  # It would draw by itself.
+    window.manager.apply_settings()
+    terminal = window.add_pane(ads.CenterDockWidgetArea).widget()
+    assert wait_until(lambda: shown(terminal).endswith("false"))
+    pause(1500)  # For the prompt.
+    evaluate(terminal, """(() => {
+      window.draws = [];
+      roomterm.term.onRender(() => draws.push(performance.now()));
+      return true;
+    })()""")
+    settings.update({"color_scheme": "Nord"})
+    window.manager.apply_settings()
+    pause(600)
+    assert evaluate(terminal, "draws.length > 1 && draws.at(-1) - draws[0] > 50")

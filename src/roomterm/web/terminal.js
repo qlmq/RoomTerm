@@ -29,6 +29,9 @@ function appearanceOptions(json, isPreview) {
 // How long to wait for the page to get the size of its pane.
 const SIZE_TIMEOUT_MS = 300;
 
+// When to draw again after a change of the appearance.
+const REDRAW_DELAY_MS = 100;
+
 const MIN_COLS = 10;
 const MIN_ROWS = 2;
 
@@ -123,6 +126,10 @@ new QWebChannel(qt.webChannelTransport, (channel) => {
   host.appearanceChanged.connect((json) => {
     Object.assign(term.options, appearanceOptions(json, host.isPreview));
     fitToPane();
+    // What was drawn just now may not reach the screen until something else is drawn,
+    // which in an idle terminal may never happen. So draw again, though not in one of
+    // the next frames: that is sometimes too soon to help.
+    setTimeout(() => term.refresh(0, term.rows - 1), REDRAW_DELAY_MS);
   });
 
   window.roomterm = { term }; // For tests and debugging.
