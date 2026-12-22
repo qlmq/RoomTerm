@@ -5,6 +5,7 @@ To add a page, write a `SettingsPage` and list it in `SettingsDialog`.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -33,11 +34,16 @@ from roomterm import i18n, settings, shortcuts, theme
 from roomterm.appearance import (
     COLOR_SCHEMES,
     MAX_FONT_SIZE,
+    MAX_TAB_FONT_SIZE,
+    MAX_TAB_HEIGHT,
     MIN_FONT_SIZE,
+    MIN_TAB_HEIGHT,
     Appearance,
+    TabStyle,
     is_dark,
     load_appearance,
     monospaced_families,
+    text_families,
 )
 from roomterm.i18n import tr
 from roomterm.native_frame import set_caption_color
@@ -45,7 +51,7 @@ from roomterm.profiles import ProfileSet
 from roomterm.terminal_widget import TerminalPreview
 
 
-SCHEME_DELAY_MS = 80
+STYLE_DELAY_MS = 80
 
 # What PowerShell and common tools look like: prompt, colored output, all 16 colors.
 _PREVIEW_TEXT = (
@@ -171,6 +177,7 @@ class AppearancePage(SettingsPage):
             item.setSizeHint(QSize(0, 28))
 
     def appearance(self) -> Appearance:
+        """What is chosen here; the tabs have a page of their own."""
         return Appearance(
             font_family=self.font_family.currentText(),
             font_size=self.font_size.value(),
@@ -181,6 +188,60 @@ class AppearancePage(SettingsPage):
 
     def values(self) -> dict[str, Any]:
         return self.appearance().to_settings()
+
+
+class TabsPage(SettingsPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = tr("Tabs")
+        saved = load_appearance().tabs
+
+        self.font_family = QComboBox()
+        self.font_family.addItem(tr("Default"), "")
+        families = text_families()
+        if saved.font_family and saved.font_family not in families:
+            families.insert(0, saved.font_family)
+        for family in families:
+            self.font_family.addItem(family, family)
+        self.font_family.setCurrentIndex(self.font_family.findData(saved.font_family))
+        self.font_size = QSpinBox()
+        self.font_size.setRange(MIN_FONT_SIZE, MAX_TAB_FONT_SIZE)
+        self.font_size.setSuffix(tr(" pt"))
+        self.font_size.setValue(saved.font_size)
+        self.tab_height = QSpinBox()
+        self.tab_height.setRange(MIN_TAB_HEIGHT, MAX_TAB_HEIGHT)
+        self.tab_height.setSuffix(tr(" px"))
+        self.tab_height.setValue(saved.height)
+        self.close_button = QComboBox()
+        for text, mode in (
+            (tr("Always"), "always"),
+            (tr("Only under the mouse pointer"), "hover"),
+            (tr("Never"), "never"),
+        ):
+            self.close_button.addItem(text, mode)
+        self.close_button.setCurrentIndex(self.close_button.findData(saved.close_button))
+
+        form = QFormLayout()
+        form.addRow(tr("Font"), _row(self.font_family, self.font_size))
+        form.addRow(tr("Height"), _row(self.tab_height))
+        form.addRow(tr("Close button"), _row(self.close_button))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(form)
+        layout.addWidget(_note(tr("Tabs can also be closed from their context menu or with "
+                                  "the keyboard shortcut.")))  # fmt: skip
+        layout.addStretch(1)
+
+    def style(self) -> TabStyle:
+        return TabStyle(
+            font_family=self.font_family.currentData(),
+            font_size=self.font_size.value(),
+            height=self.tab_height.value(),
+            close_button=self.close_button.currentData(),
+        )
+
+    def values(self) -> dict[str, Any]:
+        return self.style().to_settings()
 
 
 class ShellsPage(SettingsPage):
@@ -292,21 +353,31 @@ class ShortcutsPage(SettingsPage):
 
 
 class SettingsDialog(QDialog):
-    scheme_chosen = Signal(str)  # Not saved yet: to be shown until the dialog closes.
+    # An Appearance whose colors and tabs are to be shown until the dialog closes;
+    # they are not saved yet.
+    style_chosen = Signal(object)
 
     def __init__(self, parent: QWidget, profiles: ProfileSet) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Settings"))
         self.resize(860, 600)
 
-        appearance = AppearancePage()
-        appearance.schemes.currentRowChanged.connect(lambda: self._scheme_timer.start())
-        # Recoloring the window takes a moment: not for each row passed by a held key.
-        self._scheme_timer = QTimer(self, singleShot=True, interval=SCHEME_DELAY_MS)
-        self._scheme_timer.timeout.connect(self._choose_scheme)
+        appearance, tabs = AppearancePage(), TabsPage()
+        # Restyling the window takes a moment: not for each row passed by a held key.
+        self._style_timer = QTimer(self, singleShot=True, interval=STYLE_DELAY_MS)
+        self._style_timer.timeout.connect(self._choose_style)
+        for changed in (
+            appearance.schemes.currentRowChanged,
+            tabs.font_family.currentIndexChanged,
+            tabs.font_size.valueChanged,
+            tabs.tab_height.valueChanged,
+            tabs.close_button.currentIndexChanged,
+        ):
+            changed.connect(lambda: self._style_timer.start())
         self.pages: list[SettingsPage] = [
             GeneralPage(),
             appearance,
+            tabs,
             ShellsPage(profiles),
             ShortcutsPage(),
         ]
@@ -344,12 +415,13 @@ class SettingsDialog(QDialog):
     def _color_caption(self) -> None:
         set_caption_color(int(self.winId()), theme.colors().chrome)
 
-    def _choose_scheme(self) -> None:
-        self.scheme_chosen.emit(self.pages[1].appearance().color_scheme)
+    def _choose_style(self) -> None:
+        appearance, tabs = self.pages[1:3]
+        self.style_chosen.emit(replace(appearance.appearance(), tabs=tabs.style()))
         self._color_caption()
 
     def done(self, result: int) -> None:
-        self._scheme_timer.stop()
+        self._style_timer.stop()
         super().done(result)
 
     def accept(self) -> None:

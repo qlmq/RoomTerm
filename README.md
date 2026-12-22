@@ -73,6 +73,8 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
 
 On the "Appearance" page of the settings you can choose the font and its size, the shape and blinking of the cursor, and the color scheme. A preview shows the font and cursor, and OK applies them to the open panes too. Color schemes are tried on the whole window as you select them; Cancel goes back.
 
+The "Tabs" page has the font and height of the tabs, and whether they show their close button always, only under the mouse pointer, or never. These are tried on the window as well.
+
 There are 60 color schemes: Campbell, the default of Windows Terminal and of RoomTerm, and others such as Nord, Catppuccin, Dracula, GitHub and Nightfox. They color not only the terminal but also the title bar, tabs, menus and settings. Text too close to its background is adjusted to stay readable.
 
 To add a color scheme, add it to `src/roomterm/color_schemes.json` in the same format (`window` has the colors outside the terminal).
@@ -123,7 +125,7 @@ The main files in `src/roomterm/`:
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
 - `single_instance.py`: has a second start open a window in the RoomTerm already running
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
-- `appearance.py`, `color_schemes.json`: font, colors and cursor
+- `appearance.py`, `color_schemes.json`: font, colors, cursor and tabs
 - `theme.py`, `icons/`: colors, styles and icons outside the terminal
 - `i18n.py`, `translations/`: translations
 - `session_store.py`: saves and loads the layout

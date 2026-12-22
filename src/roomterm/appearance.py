@@ -1,4 +1,5 @@
-"""Font, colors and cursor of the terminals, as chosen in the settings.
+"""Font, colors and cursor of the terminals, and the look of the tabs, as chosen in the
+settings.
 
 The color schemes are in color_schemes.json: background, text, selection and "window"
 colors as in each scheme's editor theme, and the 16 ANSI colors from its own terminal
@@ -11,6 +12,7 @@ docs/THIRD_PARTY_NOTICES.md.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,8 +26,15 @@ FONT_SIZE = "font_size"  # In points.
 COLOR_SCHEME = "color_scheme"
 CURSOR_STYLE = "cursor_style"
 CURSOR_BLINK = "cursor_blink"
+TAB_FONT_FAMILY = "tab_font_family"  # Empty for the default.
+TAB_FONT_SIZE = "tab_font_size"  # In points.
+TAB_HEIGHT = "tab_height"  # In pixels.
+TAB_CLOSE_BUTTON = "tab_close_button"
 
 MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
+MAX_TAB_FONT_SIZE = 24
+MIN_TAB_HEIGHT, MAX_TAB_HEIGHT = 22, 60  # The close button needs 22.
+CLOSE_BUTTON_MODES = ("always", "hover", "never")
 CURSOR_STYLES = ("block", "bar", "underline")  # xterm.js names.
 
 # Used for what the chosen font lacks, such as Japanese, or if it is not installed.
@@ -39,18 +48,36 @@ COLOR_SCHEMES: dict[str, dict[str, Any]] = json.loads(
 
 
 @dataclass(frozen=True)
+class TabStyle:
+    font_family: str = ""
+    font_size: int = 9
+    height: int = 32  # Tabs get higher if the font needs it.
+    close_button: str = "always"
+
+    def to_settings(self) -> dict[str, Any]:
+        return {
+            TAB_FONT_FAMILY: self.font_family,
+            TAB_FONT_SIZE: self.font_size,
+            TAB_HEIGHT: self.height,
+            TAB_CLOSE_BUTTON: self.close_button,
+        }
+
+
+@dataclass(frozen=True)
 class Appearance:
     font_family: str = "Cascadia Mono"
     font_size: int = 12
     color_scheme: str = "Campbell"
     cursor_style: str = "block"
     cursor_blink: bool = True
+    tabs: TabStyle = TabStyle()
 
     @property
     def background(self) -> str:
         return COLOR_SCHEMES[self.color_scheme]["background"]
 
     def to_settings(self) -> dict[str, Any]:
+        """Without those of the tabs, which have their own."""
         return {
             FONT_FAMILY: self.font_family,
             FONT_SIZE: self.font_size,
@@ -82,6 +109,22 @@ def load_appearance() -> Appearance:
         color_scheme=scheme if scheme in COLOR_SCHEMES else default.color_scheme,
         cursor_style=cursor if cursor in CURSOR_STYLES else default.cursor_style,
         cursor_blink=settings.get(CURSOR_BLINK, default.cursor_blink),
+        tabs=_load_tab_style(),
+    )
+
+
+def _load_tab_style() -> TabStyle:
+    default = TabStyle()
+    size = settings.get(TAB_FONT_SIZE, default.font_size)
+    height = settings.get(TAB_HEIGHT, default.height)
+    close_button = settings.get(TAB_CLOSE_BUTTON, default.close_button)
+    return TabStyle(
+        font_family=settings.get(TAB_FONT_FAMILY, default.font_family),
+        font_size=min(max(size, MIN_FONT_SIZE), MAX_TAB_FONT_SIZE),
+        height=min(max(height, MIN_TAB_HEIGHT), MAX_TAB_HEIGHT),
+        close_button=(
+            close_button if close_button in CLOSE_BUTTON_MODES else default.close_button
+        ),
     )
 
 
@@ -91,10 +134,20 @@ def is_dark(scheme: str) -> bool:
 
 def monospaced_families() -> list[str]:
     """Fixed-width fonts, without bitmap fonts, which the web view cannot show."""
+    return _scalable_families(QFontDatabase.isFixedPitch)
+
+
+def text_families() -> list[str]:
+    """All fonts with letters, which leaves out those with symbols only."""
+    latin = QFontDatabase.WritingSystem.Latin
+    return _scalable_families(lambda name: latin in QFontDatabase.writingSystems(name))
+
+
+def _scalable_families(is_wanted: Callable[[str], bool]) -> list[str]:
     names = [
         name
         for name in QFontDatabase.families()
-        if QFontDatabase.isFixedPitch(name)
+        if is_wanted(name)
         and QFontDatabase.isSmoothlyScalable(name)
         and not QFontDatabase.isPrivateFamily(name)
     ]

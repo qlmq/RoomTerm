@@ -73,6 +73,8 @@ uv run roomterm
 
 設定画面の「Appearance」で、フォントと大きさ、カーソルの形と点滅、配色を選べます。フォントとカーソルは右側の見本で確かめられ、OK を押すと開いているペインにも反映されます。配色は選んだ時点で窓全体が試し表示になり、キャンセルで元に戻ります。
 
+「Tabs」では、タブのフォントと高さ、×ボタンの表示（常に表示、カーソルを合わせたときだけ、表示しない）を選べます。これも、選んだ時点で試し表示になります。
+
 配色は、Windows ターミナルと同じ Campbell（既定）と、Nord・Catppuccin・Dracula・GitHub・Nightfox など、合わせて60種類です。端末の中だけでなく、タイトルバー・タブ・メニュー・設定画面の色も変わります。背景に近くて読みにくい文字は、読める明るさに自動で補正されます。
 
 配色を足すには、`src/roomterm/color_schemes.json` に同じ形式で追加します（`window` が端末以外の色）。出典とライセンスは `docs/THIRD_PARTY_NOTICES.md` にあります。
@@ -123,7 +125,7 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 - `main_window.py`: 1つのウィンドウと、`PySide6-QtAds` によるドッキング
 - `single_instance.py`: 二重起動の検出（起動中の RoomTerm に新しいウィンドウを頼む）
 - `native_frame.py`, `title_bar.py`: ツールバーと一体化したタイトルバー（枠・影・スナップは Windows 標準のまま）
-- `appearance.py`, `color_schemes.json`: フォント・配色・カーソル
+- `appearance.py`, `color_schemes.json`: フォント・配色・カーソル・タブ
 - `theme.py`, `icons/`: 端末以外の部分の色とスタイル、アイコン
 - `i18n.py`, `translations/`: 翻訳
 - `session_store.py`: 配置の保存と読み込み

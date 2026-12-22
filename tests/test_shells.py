@@ -122,7 +122,7 @@ def test_settings_dialog_changes_toolbar_and_default(window):
     assert len(shell_buttons(window)) == 1
 
     dialog = SettingsDialog(window, window.manager.profiles)
-    page = dialog.pages[2]
+    page = dialog.pages[3]
     one, two = page.toolbar.item(0), page.toolbar.item(1)
     assert one.checkState() == Qt.CheckState.Checked
     assert two.checkState() == Qt.CheckState.Unchecked
@@ -141,7 +141,7 @@ def test_settings_dialog_changes_toolbar_and_default(window):
 def test_order_of_shells_is_saved_and_shown(window):
     settings.update({settings.SHELL_ORDER: ["Uninstalled", "One"]})
     dialog = SettingsDialog(window, window.manager.profiles)
-    page = dialog.pages[2]
+    page = dialog.pages[3]
     page.toolbar.item(0).setCheckState(Qt.CheckState.Unchecked)
     # What the list does when an item is dropped.
     page.toolbar.model().moveRow(QModelIndex(), 0, QModelIndex(), 2)

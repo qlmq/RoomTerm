@@ -12,10 +12,14 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
 
-from roomterm.appearance import COLOR_SCHEMES, Appearance, is_dark
+from roomterm.appearance import COLOR_SCHEMES, Appearance, TabStyle, is_dark
 from roomterm.profiles import ShellProfile
 
 _ICONS = Path(__file__).with_name("icons")
+
+
+# Of everything but the terminals. The tabs fall back to them.
+_FONTS = ["Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI"]
 
 
 @dataclass(frozen=True)
@@ -108,8 +112,12 @@ QToolTip {{
 """
 
 
-def dock_style() -> str:
+def dock_style(tabs: TabStyle) -> str:
+    """For the docking area, in the colors last applied."""
     c = _colors
+    chosen = [tabs.font_family] if tabs.font_family else []
+    fonts = ", ".join(_quoted(name) for name in (*chosen, *_FONTS))
+    height = tabs.height - 2  # Without the border.
     return f"""
 ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
 ads--CDockAreaTabBar, #tabsContainerWidget {{ background: {c.chrome}; border: none; }}
@@ -124,12 +132,14 @@ ads--CDockWidget {{ background: {c.terminal}; border: none; }}
 ads--CDockWidgetTab {{
     background: transparent; border: none; border-top: 2px solid transparent;
     border-top-left-radius: 6px; border-top-right-radius: 6px;
-    min-height: 30px; padding: 0 4px 0 8px;
+    min-height: {height}px; padding: 0 4px 0 8px;
 }}
 ads--CDockWidgetTab:hover {{ background: {c.hover}; }}
 ads--CDockWidgetTab[activeTab="true"] {{ background: {c.terminal}; }}
 ads--CDockWidgetTab[focused="true"] {{ border-top-color: {c.accent}; }}
-ads--CDockWidgetTab QLabel {{ color: {c.muted}; }}
+ads--CDockWidgetTab QLabel {{
+    color: {c.muted}; font-family: {fonts}; font-size: {tabs.font_size}pt;
+}}
 ads--CDockWidgetTab[activeTab="true"] QLabel {{ color: {c.text}; }}
 
 #tabCloseButton {{
@@ -146,6 +156,10 @@ ads--CDockOverlayCross {{
     qproperty-iconOverlayColor: {_translucent(c.accent, 0.31)}; qproperty-iconArrowColor: {c.text};
 }}
 """
+
+
+def _quoted(name: str) -> str:
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _menu_style(c: Colors) -> str:
@@ -293,7 +307,7 @@ def apply(app: QApplication, scheme: str = Appearance().color_scheme) -> None:
         palette.setColor(QPalette.ColorGroup.Disabled, each, QColor(c.muted))
     app.setPalette(palette)
     font = QFont(app.font())
-    font.setFamilies(["Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI"])
+    font.setFamilies(_FONTS)
     font.setPointSizeF(9)
     app.setFont(font)
     app.setStyleSheet(_window_style(c) + _menu_style(c) + _dialog_style(c))

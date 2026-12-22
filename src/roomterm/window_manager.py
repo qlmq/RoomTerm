@@ -277,6 +277,10 @@ class WindowManager(QObject):
 
     def show_appearance(self, appearance: Appearance) -> None:
         self.appearance = appearance
+        # Without the first, only the active tab would have the button.
+        flags = ads.CDockManager.eConfigFlag
+        for flag in (flags.AllTabsHaveCloseButton, flags.ActiveTabHasCloseButton):
+            ads.CDockManager.setConfigFlag(flag, appearance.tabs.close_button != "never")
         if self._spare:
             self._spare.set_appearance(appearance)
         if appearance.color_scheme != self._shown_scheme:
@@ -306,7 +310,6 @@ def _configure_docking() -> None:
     ads.CDockManager.setConfigFlags(ads.CDockManager.DefaultOpaqueConfig)
     for flag, enabled in (
         (flags.FocusHighlighting, True),
-        (flags.AllTabsHaveCloseButton, True),
         (flags.DockAreaDynamicTabsMenuButtonVisibility, True),
         # Tabs already offer both: their close button, and dragging out.
         (flags.DockAreaHasCloseButton, False),

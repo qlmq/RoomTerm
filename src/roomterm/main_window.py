@@ -11,7 +11,14 @@ from typing import TYPE_CHECKING
 import PySide6QtAds as ads
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QGraphicsOpacityEffect,
+    QInputDialog,
+    QMenu,
+    QMessageBox,
+)
 
 from roomterm import settings, theme
 from roomterm.appearance import Appearance
@@ -38,7 +45,7 @@ class MainWindow(CustomTitleBarWindow):
         self.slot = 0
         self._session_name = ""
         self.name = ""  # Empty unless the user chose one.
-        self._shown_scheme: str | None = None
+        self._shown_style: tuple | None = None
         self._update_title()
         self.resize(1200, 700)
 
@@ -94,17 +101,22 @@ class MainWindow(CustomTitleBarWindow):
         """Take over the appearance, whose colors have been applied to the application."""
         for terminal in self.terminals():
             terminal.set_appearance(appearance)
-        if appearance.color_scheme == self._shown_scheme:
+        style = appearance.color_scheme, appearance.tabs
+        if style == self._shown_style:
             return
-        self._shown_scheme = appearance.color_scheme
+        self._shown_style = style
         # When the window turns from light to dark or back, the docking library loads
         # its own style in an event posted to the window: let it, before setting ours.
         if handle := self.windowHandle():
             QCoreApplication.sendPostedEvents(handle)
-        self.dock_manager.setStyleSheet(theme.dock_style())
+        self.dock_manager.setStyleSheet(theme.dock_style(appearance.tabs))
         for floating in self.dock_manager.floatingWidgets():
             set_caption_color(int(floating.winId()), theme.colors().chrome)
         theme.refresh_dock_icons(self.dock_manager)
+        for dock in self.dock_manager.dockWidgetsMap().values():
+            tab = dock.tabWidget()
+            tab.setActiveTab(tab.isActiveTab())  # Has it look at the library's flags.
+            self._show_close_button(tab, tab.underMouse())
         self.title_bar.refresh_icons()
         for name, action in self._icon_actions.items():
             action.setIcon(theme.icon(name))
@@ -162,10 +174,12 @@ class MainWindow(CustomTitleBarWindow):
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self, self.manager.profiles)
-        # Try color schemes on the windows while choosing.
+        # Try colors and tabs on the windows while choosing.
         saved = self.manager.appearance
-        dialog.scheme_chosen.connect(
-            lambda name: self.manager.show_appearance(replace(saved, color_scheme=name))
+        dialog.style_chosen.connect(
+            lambda chosen: self.manager.show_appearance(
+                replace(saved, color_scheme=chosen.color_scheme, tabs=chosen.tabs)
+            )
         )
         dialog.exec()
         dialog.deleteLater()
@@ -234,7 +248,18 @@ class MainWindow(CustomTitleBarWindow):
         if event.type() == QEvent.Type.ContextMenu:
             self._create_tab_menu(watched).popup(event.globalPos())
             return True
+        if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+            self._show_close_button(watched, event.type() == QEvent.Type.Enter)
         return super().eventFilter(watched, event)
+
+    def _show_close_button(self, tab: ads.CDockWidgetTab, is_hovered: bool) -> None:
+        """Show or hide it for the mode "hover"; the library does the others."""
+        button = tab.findChild(QAbstractButton, "tabCloseButton")
+        effect = None
+        if self.manager.appearance.tabs.close_button == "hover" and not is_hovered:
+            # Not hidden: the tab would change its width.
+            effect = QGraphicsOpacityEffect(button, opacity=0)
+        button.setGraphicsEffect(effect)
 
     def _create_tab_menu(self, tab: ads.CDockWidgetTab) -> QMenu:
         """The library's menu with our actions added."""
@@ -263,6 +288,7 @@ class MainWindow(CustomTitleBarWindow):
         dock.setWidget(terminal, ads.CDockWidget.ForceNoScrollArea)
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
         dock.tabWidget().installEventFilter(self)
+        self._show_close_button(dock.tabWidget(), False)
         dock.closed.connect(terminal.shutdown)
         terminal.finished.connect(lambda code: code == 0 and dock.closeDockWidget())
         return dock
