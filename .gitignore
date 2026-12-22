@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Settings and saved layout
+/data/
+
+# Claude Code settings and handoff notes
+/.claude/
+
+# Shortcut created by make-shortcut.bat (machine-specific paths)
+*.lnk

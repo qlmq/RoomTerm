@@ -1,0 +1,37 @@
+"""The user's choices, in data/settings.json."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from roomterm import paths
+from roomterm.json_files import set_aside, write_json
+
+DEFAULT_SHELL = "default_shell"  # Profile name.
+SHELL_ORDER = "shell_order"  # Profile names; shells not listed come last.
+HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
+
+
+def _read() -> dict[str, Any]:
+    try:
+        data = json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        pass
+    set_aside(paths.SETTINGS_FILE)
+    return {}
+
+
+def get[T](key: str, default: T) -> T:
+    """The saved value, or `default` if there is none of the same type."""
+    value = _read().get(key)
+    return value if isinstance(value, type(default)) else default
+
+
+def update(values: dict[str, Any]) -> None:
+    """Save `values`, keeping the other settings. Raises OSError on failure."""
+    write_json(paths.SETTINGS_FILE, {**_read(), **values})

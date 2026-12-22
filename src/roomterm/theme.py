@@ -1,0 +1,309 @@
+"""Colors, icons and style sheets for everything outside the terminal itself."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import PySide6QtAds as ads
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
+
+from roomterm.appearance import COLOR_SCHEMES, Appearance, is_dark
+from roomterm.profiles import ShellProfile
+
+_ICONS = Path(__file__).with_name("icons")
+
+
+@dataclass(frozen=True)
+class Colors:
+    """The window's colors: the "window" part of a color scheme, and shades of it."""
+
+    chrome: str  # Title bar and tab bars.
+    text: str
+    muted: str
+    border: str
+    accent: str
+    terminal: str  # The active tab blends into the terminal below it.
+
+    @classmethod
+    def of(cls, scheme: str) -> Colors:
+        colors = COLOR_SCHEMES[scheme]
+        window = dict(colors["window"])
+        return cls(
+            chrome=window.pop("background"), terminal=colors["background"], **window
+        )
+
+    @property
+    def dialog(self) -> str:
+        return _mix(self.chrome, self.text, 0.03)
+
+    @property
+    def popup(self) -> str:
+        return _mix(self.chrome, self.text, 0.06)
+
+    @property
+    def icon(self) -> str:
+        return _mix(self.chrome, self.text, 0.85)
+
+    @property
+    def hover(self) -> str:
+        return _translucent(self.text, 0.09)
+
+    @property
+    def pressed(self) -> str:
+        return _translucent(self.text, 0.05)
+
+    @property
+    def on_accent(self) -> str:
+        return "#000000" if QColor(self.accent).lightnessF() > 0.45 else "#ffffff"
+
+
+def _mix(color: str, other: str, share: float) -> str:
+    one, two = QColor(color), QColor(other)
+    return QColor.fromRgbF(*(
+        a + (b - a) * share for a, b in zip(one.getRgbF()[:3], two.getRgbF()[:3])
+    )).name()  # fmt: skip
+
+
+def _translucent(color: str, alpha: float) -> str:
+    red, green, blue, _ = QColor(color).getRgb()
+    return f"rgba({red}, {green}, {blue}, {round(alpha * 255)})"
+
+
+_colors = Colors.of(Appearance().color_scheme)
+
+
+def colors() -> Colors:
+    """The colors in use."""
+    return _colors
+
+
+SCHEME_ICON_SIZE = QSize(72, 18)
+_SCALES = (1, 1.25, 1.5, 1.75, 2, 2.5, 3)
+# By object name: the docking library's icon, and ours.
+_DOCK_ICONS = {
+    "tabCloseButton": (ads.TabCloseIcon, "tab-close"),
+    "tabsMenuButton": (ads.DockAreaMenuIcon, "tabs-menu"),
+}
+
+def _window_style(c: Colors) -> str:
+    return f"""
+QMainWindow {{ background: {c.chrome}; }}
+QToolTip {{
+    background: {c.popup}; color: {c.text}; border: 1px solid {c.border}; padding: 4px 6px;
+}}
+#titleBar {{ background: {c.chrome}; }}
+#titleBar QToolButton {{ background: transparent; border: none; }}
+#titleBar QToolButton[role="tool"] {{ border-radius: 6px; }}
+#titleBar #logo::menu-indicator {{ image: none; }}
+#titleBar QToolButton:hover, #titleBar QToolButton[hovered="true"] {{ background: {c.hover}; }}
+#titleBar QToolButton:pressed {{ background: {c.pressed}; }}
+#titleBar #separator {{ background: {c.border}; }}
+#titleBar #closeButton:hover {{ background: #c42b1c; }}
+#titleBar #closeButton:pressed {{ background: #a3261a; }}
+"""
+
+
+def dock_style() -> str:
+    c = _colors
+    return f"""
+ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
+ads--CDockAreaTabBar, #tabsContainerWidget {{ background: {c.chrome}; border: none; }}
+ads--CDockContainerWidget > QSplitter {{ padding: 0; }}
+ads--CDockSplitter::handle {{ background: {c.chrome}; }}
+ads--CDockSplitter::handle:hover {{ background: {c.accent}; }}
+ads--CDockSplitter::handle:horizontal {{ width: 4px; }}
+ads--CDockSplitter::handle:vertical {{ height: 4px; }}
+ads--CDockAreaTitleBar {{ padding: 0; }}
+ads--CDockWidget {{ background: {c.terminal}; border: none; }}
+
+ads--CDockWidgetTab {{
+    background: transparent; border: none; border-top: 2px solid transparent;
+    border-top-left-radius: 6px; border-top-right-radius: 6px;
+    min-height: 30px; padding: 0 4px 0 8px;
+}}
+ads--CDockWidgetTab:hover {{ background: {c.hover}; }}
+ads--CDockWidgetTab[activeTab="true"] {{ background: {c.terminal}; }}
+ads--CDockWidgetTab[focused="true"] {{ border-top-color: {c.accent}; }}
+ads--CDockWidgetTab QLabel {{ color: {c.muted}; }}
+ads--CDockWidgetTab[activeTab="true"] QLabel {{ color: {c.text}; }}
+
+#tabCloseButton {{
+    background: transparent; border: none; border-radius: 4px;
+    padding: 2px; margin: 0 2px;
+}}
+#tabCloseButton:hover {{ background: {c.hover}; }}
+#tabCloseButton:pressed {{ background: {c.pressed}; }}
+ads--CTitleBarButton {{ background: transparent; border: none; border-radius: 4px; padding: 4px; }}
+ads--CTitleBarButton:hover {{ background: {c.hover}; }}
+#tabsMenuButton::menu-indicator {{ image: none; }}
+ads--CDockOverlayCross {{
+    qproperty-iconFrameColor: {c.accent}; qproperty-iconBackgroundColor: {c.chrome};
+    qproperty-iconOverlayColor: {_translucent(c.accent, 0.31)}; qproperty-iconArrowColor: {c.text};
+}}
+"""
+
+
+def _menu_style(c: Colors) -> str:
+    return f"""
+QMenu {{
+    background: {c.popup}; color: {c.text}; border: 1px solid {c.border}; padding: 4px;
+}}
+QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {c.hover}; }}
+QMenu::item:disabled {{ color: {c.muted}; }}
+QMenu::separator {{ height: 1px; background: {c.border}; margin: 4px 8px; }}
+"""
+
+
+def _dialog_style(c: Colors) -> str:
+    return f"""
+QDialog {{ background: {c.dialog}; }}
+#sidebar {{
+    background: {c.chrome}; border: none; padding: 10px 8px; outline: 0;
+}}
+#sidebar::item {{ padding: 0 10px; margin: 1px 0; border-radius: 6px; color: {c.text}; }}
+#sidebar::item:hover {{ background: {c.pressed}; }}
+#sidebar::item:selected {{ background: {c.hover}; color: {c.text}; }}
+#schemes {{ background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0; }}
+#schemes::item {{ padding: 0 6px; color: {c.text}; }}
+#schemes::item:hover {{ background: {c.pressed}; }}
+#schemes::item:selected {{ background: {c.hover}; color: {c.text}; }}
+#schemes::item:disabled {{ background: transparent; color: {c.muted}; }}
+#sessions {{
+    background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0;
+    show-decoration-selected: 0;
+}}
+#sessions::item {{ color: {c.text}; padding: 0 6px; }}
+#sessions::item:hover {{ background: {c.pressed}; }}
+#sessions::item:selected {{ background: {c.hover}; color: {c.text}; }}
+#heading {{ font-size: 15pt; font-weight: 600; }}
+#note {{ color: {c.muted}; }}
+"""
+
+
+# Icons drawn as a letter on a colored tile, by profile icon name.
+_TILE_COLORS = {"wsl": "#c26a10", "git": "#c8402a"}
+_OWN_TILE_COLOR = "#23786f"
+
+
+def shell_icon(profile: ShellProfile) -> QIcon:
+    if (_ICONS / f"shell-{profile.icon}.svg").is_file():
+        return icon(f"shell-{profile.icon}")
+    letter = "$" if profile.icon == "git" else profile.name[:1].upper()
+    result = QIcon()
+    for size in (16, 24, 32, 48):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(size / 16, size / 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(_TILE_COLORS.get(profile.icon, _OWN_TILE_COLOR)))
+        painter.drawRoundedRect(QRectF(0.5, 1, 15, 14), 3.5, 3.5)
+        font = QFont("Segoe UI")
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(QRectF(0, 0.5, 16, 15), Qt.AlignmentFlag.AlignCenter, letter)
+        painter.end()
+        result.addPixmap(pixmap)
+    return result
+
+
+def scheme_icon(scheme: dict[str, Any]) -> QIcon:
+    """A strip of the scheme's background with its text and main ANSI colors."""
+    pixmap = QPixmap(SCHEME_ICON_SIZE * 2)  # Sharp on scaled displays too.
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor(128, 128, 128, 110))
+    painter.setBrush(QColor(scheme["background"]))
+    width, height = SCHEME_ICON_SIZE.width(), SCHEME_ICON_SIZE.height()
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 4, 4)
+    painter.setPen(Qt.PenStyle.NoPen)
+    for index, color in enumerate([scheme["foreground"], *scheme["ansi"][1:7]]):
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRectF(6 + index * 9, height / 2 - 3, 6, 6))
+    painter.end()
+    result = QIcon()
+    # Without the second one, Qt would tint the icon of the selected row.
+    for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
+        result.addPixmap(pixmap, mode)
+    return result
+
+
+def icon(name: str) -> QIcon:
+    """An icon from icons/, with its placeholder colors replaced by the scheme's."""
+    svg = (_ICONS / f"{name}.svg").read_text(encoding="utf-8")
+    if name != "app" and not name.startswith("shell-"):
+        svg = svg.replace("#d0d0d0", _colors.icon).replace("#4cc2ff", _colors.accent)
+    return _render(svg)
+
+
+def logo() -> QIcon:
+    """The app icon for the title bar, in the scheme's colors."""
+    svg = (_ICONS / "app.svg").read_text(encoding="utf-8")
+    svg = svg.replace("#f0f0f0", _colors.text).replace("#4cc2ff", _colors.accent)
+    return _render(svg.replace("#7d8790", _colors.muted))
+
+
+def _render(svg: str) -> QIcon:
+    renderer = QSvgRenderer(svg.encode())
+    result = QIcon()
+    # The sizes used, at the usual display scales, so that Qt need not resize them.
+    for size in sorted({round(n * s) for n in (10, 16, 18) for s in _SCALES} | {48, 256}):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        result.addPixmap(pixmap)
+    return result
+
+
+def apply(app: QApplication, scheme: str = Appearance().color_scheme) -> None:
+    """Color everything but the docking area (`dock_style`) and icons already set."""
+    global _colors
+    _colors = c = Colors.of(scheme)
+    # Matching standard controls and native title bars, whatever the system setting.
+    app.styleHints().setColorScheme(
+        Qt.ColorScheme.Dark if is_dark(scheme) else Qt.ColorScheme.Light
+    )
+    palette = QPalette()
+    role = QPalette.ColorRole
+    for color, roles in (
+        (c.dialog, (role.Window,)),
+        (c.popup, (role.Base, role.Button, role.ToolTipBase)),
+        (c.chrome, (role.AlternateBase,)),
+        (c.text, (role.WindowText, role.Text, role.ButtonText, role.ToolTipText)),
+        (c.muted, (role.PlaceholderText,)),
+        (c.accent, (role.Accent, role.Highlight, role.Link)),
+        (c.on_accent, (role.HighlightedText,)),
+    ):
+        for each in roles:
+            palette.setColor(each, QColor(color))
+    for each in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, each, QColor(c.muted))
+    app.setPalette(palette)
+    font = QFont(app.font())
+    font.setFamilies(["Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI"])
+    font.setPointSizeF(9)
+    app.setFont(font)
+    app.setStyleSheet(_window_style(c) + _menu_style(c) + _dialog_style(c))
+    app.setWindowIcon(icon("app"))
+    # Docking buttons made from now on; `refresh_dock_icons` updates the others.
+    for kind, name in _DOCK_ICONS.values():
+        ads.CDockManager.iconProvider().registerCustomIcon(kind, icon(name))
+
+
+def refresh_dock_icons(docks: QWidget) -> None:
+    for object_name, (_, name) in _DOCK_ICONS.items():
+        for button in docks.findChildren(QAbstractButton, object_name):
+            button.setIcon(icon(name))

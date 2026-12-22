@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src file: qrc:; style-src file: 'unsafe-inline'; font-src file: data:; img-src data:">
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  #terminal { position: absolute; inset: 8px 0 6px 10px; }
+  .xterm .xterm-scrollable-element > .scrollbar > .slider { border-radius: 5px; }
+</style>
+</head>
+<body>
+<div id="terminal"></div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-unicode11.js"></script>
+<script src="vendor/addon-webgl.js"></script>
+<script src="terminal.js"></script>
+</body>
+</html>

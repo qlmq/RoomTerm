@@ -1,0 +1,147 @@
+# RoomTerm
+
+English | [日本語](docs/README.ja.md)
+
+A terminal for Windows whose panes you can dock and arrange freely (an early prototype).
+
+## Requirements
+
+- Windows 11 (the only version it has been tried on)
+- [uv](https://docs.astral.sh/uv/), which takes care of Python 3.15 and the libraries
+
+## Getting started
+
+Download or clone this repository, and run this in its folder:
+
+```powershell
+uv run roomterm
+```
+
+The first start takes a while, since the libraries have to be downloaded.
+
+Double-click `make-shortcut.bat` to create a shortcut in this folder that starts RoomTerm without a console window. It asks whether to create one on the desktop and in the Start menu too. Run it again after moving the folder or recreating `.venv`.
+
+Starting RoomTerm while it is running opens a new window. Otherwise, all windows of the last time are restored.
+
+## Usage
+
+| Action | Default keys |
+|---|---|
+| New tab (same shell as the current pane) | Ctrl+Shift+T |
+| Split right | Ctrl+Shift+D |
+| Split down | Ctrl+Shift+E |
+| Close pane (ends its shell) | Ctrl+Shift+W |
+| Settings | Ctrl+, |
+| Copy | Ctrl+C with a selection, or right-click |
+| Paste | Ctrl+V, or right-click without a selection |
+
+All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
+
+Drag a tab to move it, to group it with other tabs, or to detach it. The tab's context menu can detach it as well.
+
+To rename a tab, double-click it or choose "Rename tab..." from its context menu. Leave the name empty to go back to the automatic one. Names are kept for the next start and in sessions.
+
+Click the icon at the top left for a menu to restart or quit RoomTerm. Both apply to all windows, and ask first if Claude Code is working. The window's close button closes only that window.
+
+Panes cannot be moved to another window.
+
+## Shells
+
+The title bar has a button for each shell found on your computer: PowerShell, PowerShell 7, Command Prompt, every WSL distribution, and Git Bash.
+
+- Click: open in a new tab
+- Alt+click: open in a split to the right
+- Right-click: choose how to open it, or hide it from the toolbar
+
+The split buttons use the same shell as the current pane. The default shell, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
+
+Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd` and `env` are optional.
+
+```json
+{
+  "profiles": [
+    {"name": "Project", "command": ["pwsh.exe", "-NoLogo"], "cwd": "C:/Dev", "env": {"MODE": "dev"}}
+  ]
+}
+```
+
+## Font and colors
+
+On the "Appearance" page of the settings you can choose the font and its size, the shape and blinking of the cursor, and the color scheme. A preview shows the font and cursor, and OK applies them to the open panes too. Color schemes are tried on the whole window as you select them; Cancel goes back.
+
+There are 60 color schemes: Campbell, the default of Windows Terminal and of RoomTerm, and others such as Nord, Catppuccin, Dracula, GitHub and Nightfox. They color not only the terminal but also the title bar, tabs, menus and settings. Text too close to its background is adjusted to stay readable.
+
+To add a color scheme, add it to `src/roomterm/color_schemes.json` in the same format (`window` has the colors outside the terminal).
+
+## Saving and restoring
+
+The position of the open windows and the layout, tab names, shells and current folders of their panes are saved to `data/session.json` and restored at the next start. They are saved on exit, and every 30 seconds if anything changed. Windows you closed earlier are not restored, except those closed within 3 seconds before the last one.
+
+The shells are started anew, so running programs and the contents of the screen do not come back.
+
+The shells tell RoomTerm their current folder with an invisible sequence each time they show the prompt; their configuration files are not changed. This works with PowerShell, PowerShell 7, Command Prompt and Git Bash. Network folders (`\\server\...`) are not restored.
+
+Claude Code conversations are reopened by running `claude --resume` in the same folder, without the options it was started with. RoomTerm reads the session information in `~/.claude` for this. It does not change it or send it anywhere.
+
+To go back to the initial layout, delete `data/session.json` while RoomTerm is closed.
+
+All settings and layouts are kept in the `data/` folder of the repository, which Git ignores.
+
+## Session manager
+
+Choose "Sessions..." from the menu of the icon at the top left. Double-click a window or session, or press Enter, to open it.
+
+- Open windows: switches to the window. "Save with a name..." turns it into a saved session.
+- Saved sessions: follow the changes of their window while it is open, and stay until you delete them.
+- Saved automatically: the state every 15 minutes, when a window was closed, and on exit. The latest 10 of each are kept. Giving one a name turns it into a saved session.
+
+Each session is a file in `data/sessions/`.
+
+## Languages
+
+The interface is in English by default. Choose another language on the "General" page of the settings; it applies from the next start. A Japanese translation is included.
+
+Translations are in `src/roomterm/translations/<language code>.json`, with the English text as the key and the name of the language in `_language`. A new file shows up in the settings by itself.
+
+```powershell
+uv run python -m roomterm.translation_check                # report missing and unused entries, and mismatched {}
+uv run python -m roomterm.translation_check --missing fr   # print the missing entries as JSON
+```
+
+## Source files
+
+The main files in `src/roomterm/`:
+
+- `conpty.py`: calls the Windows pseudo console (ConPTY) API
+- `pty_session.py`: starts a shell and passes on its input and output
+- `terminal_widget.py`, `web/`: the terminal screen, using `xterm.js`. The one for the next pane is prepared in the background; its shell starts only when the pane is opened
+- `window_manager.py`: manages the windows, and saves and restores them together
+- `main_window.py`: a single window, with docking by `PySide6-QtAds`
+- `single_instance.py`: has a second start open a window in the RoomTerm already running
+- `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
+- `appearance.py`, `color_schemes.json`: font, colors and cursor
+- `theme.py`, `icons/`: colors, styles and icons outside the terminal
+- `i18n.py`, `translations/`: translations
+- `session_store.py`: saves and loads the layout
+- `session_library.py`, `session_dialog.py`: named and automatic sessions, and the session manager
+- `shell_integration.py`: has the shells tell their current folder
+- `claude_sessions.py`: finds the Claude Code sessions running in the panes, to resume them at the next start
+- `shells.py`, `profiles.py`: finding and defining shells
+- `settings_dialog.py`, `settings.py`: the settings window, and saving the settings
+- `shortcuts.py`: the commands that can have a keyboard shortcut, and their keys
+
+`web/vendor/` has the distributed files of `xterm.js` (MIT; the versions are in `versions.json`).
+
+## Tests
+
+```powershell
+uv run pytest
+```
+
+The tests open real windows and shells.
+
+## License
+
+[MIT License](LICENSE)
+
+See [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) for the sources and licenses of the color schemes and `xterm.js`, and for the libraries installed separately (PySide6 and PySide6-QtAds, both available under the LGPL).

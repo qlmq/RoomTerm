@@ -1,0 +1,34 @@
+[project]
+name = "roomterm"
+version = "0.1.0"
+description = "A terminal for Windows with dockable panes"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "docs/THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "alma" }]
+requires-python = ">=3.15"
+classifiers = [
+    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Terminals :: Terminal Emulators/X Terminals",
+]
+dependencies = [
+    "pyside6>=6.12.0",
+    "pyside6-qtads>=5.1.1.1",
+]
+
+[project.scripts]
+roomterm = "roomterm:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+# Print every thread's stack if a test hangs.
+faulthandler_timeout = 40
