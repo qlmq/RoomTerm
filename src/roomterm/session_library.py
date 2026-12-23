@@ -79,6 +79,16 @@ class SessionLibrary:
                     self.delete(other.id)
         return session
 
+    def replace_windows(self, session_id: str, windows: list[SavedWindow]) -> KeptSession | None:
+        """Keep these windows in the session, instead of those it has."""
+        session = self.get(session_id)
+        windows = [_unlinked(window) for window in windows if window.panes]
+        if session is None or not windows:
+            return None
+        session = replace(session, windows=windows, saved_at=datetime.now())
+        self._write(session)
+        return session
+
     def update_window(self, session_id: str, slot: int, window: SavedWindow) -> None:
         """Replace one window of a session, unless it is gone or nothing changed."""
         session = self.get(session_id)

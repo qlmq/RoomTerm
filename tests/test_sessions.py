@@ -115,6 +115,72 @@ def test_opening_a_named_session_twice_shows_its_window(manager):
     assert manager.windows[-1].session == session.id
 
 
+def open_windows(manager, count):
+    """More windows, up to this many. Returns them all."""
+    while len(manager.windows) < count:
+        manager.open_window()
+    assert wait_until(manager.windows[-1].focused_pane)
+    return list(manager.windows)
+
+
+def pane_counts(session):
+    return [len(window.panes) for window in session.windows]
+
+
+def window_titles(windows):
+    return [window.windowTitle().removesuffix(" - RoomTerm") for window in windows]
+
+
+def test_all_windows_are_saved_updated_and_opened_together(manager, start):
+    windows = first, second, third = open_windows(manager, 3)
+    third.add_pane(RIGHT)
+    session = manager.save_all("Work")
+    assert pane_counts(session) == [1, 1, 2] and named(manager) == [session]
+    assert window_titles(windows) == ["Work", "Work (2)", "Work (3)"]
+    first.add_pane(RIGHT)
+    second.add_pane(RIGHT)
+    second.close()
+    manager.quit(restart=True)
+    assert pane_counts(named(manager)[0]) == [2, 2, 2]
+
+    manager = start(restore=True)
+    assert window_titles(manager.windows) == ["Work", "Work (3)"]
+    manager.open_session(named(manager)[0])  # Only the closed one is missing.
+    assert sorted(window_titles(manager.windows)) == ["Work", "Work (2)", "Work (3)"]
+    manager.rename_session(named(manager)[0].id, "Play")
+    assert sorted(window_titles(manager.windows)) == ["Play", "Play (2)", "Play (3)"]
+
+
+def test_windows_leave_their_sessions_when_saved_together(manager):
+    first, second = windows = open_windows(manager, 2)
+    manager.name_window(first, "Server")
+    first.add_pane(RIGHT)
+    manager.save_all("Work")
+    # They still have the names they had in the taskbar.
+    assert window_titles(windows) == ["Server", "Work (2)"]
+    first.add_pane(RIGHT)
+    manager.autosave()
+    counts = {session.name: pane_counts(session) for session in named(manager)}
+    assert counts == {"Server": [2], "Work": [3, 1]}
+
+
+def test_saving_all_windows_again_replaces_the_session(manager):
+    first = manager.windows[0]
+    manager.name_window(first, "Work")
+    first, second, third = windows = open_windows(manager, 3)
+    session = manager.save_all("Work", named(manager)[0])
+    assert window_titles(windows) == ["Work", "Work (2)", "Work (3)"]
+    second.close_current_pane()
+    first.close()
+    assert wait_until(lambda: not second.terminals())
+    replaced = manager.save_all("Work", session)
+    assert pane_counts(replaced) == [1] and named(manager) == [replaced]
+    assert window_titles([second, third]) == ["RoomTerm", "Work"]
+    second.add_pane(RIGHT)  # Without panes it was left out.
+    manager.autosave()
+    assert named(manager) == [replaced]
+
+
 def test_history_is_kept_and_opens_as_new_windows(manager):
     manager.name_window(manager.windows[0], "Work")
     manager.open_window()
@@ -153,6 +219,11 @@ def rows(dialog):
             children = [section.child(row) for row in range(section.childCount())]
             result[section.text(0)] = [c.text(0) for c in children if not c.isHidden()]
     return result
+
+
+def details(dialog):
+    """The second column of the selected entry."""
+    return dialog.tree.currentItem().text(1)
 
 
 def answer(monkeypatch, name):
@@ -197,3 +268,30 @@ def test_dialog(manager, monkeypatch):
     assert not dialog.isVisible()
     assert wait_until(lambda: manager.windows[-1] is first and first.isActiveWindow())
     dialog.deleteLater()
+
+
+def test_dialog_saves_all_windows(manager, monkeypatch):
+    open_windows(manager, 2)
+    offered, questions = [], []
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *_, text: (offered.append(text), (" Work ", True))[1]
+    )
+    dialog = SessionDialog(manager.windows[-1], manager)
+    dialog.save_all_button.click()
+    (session,) = named(manager)
+    assert dialog.current() == session and details(dialog).startswith("2 windows   ")
+    assert rows(dialog) == {"Open windows": ["Work (2)", "Work"], "Saved sessions": ["Work"]}
+
+    manager.windows[0].close()
+    for answered, count in ((QMessageBox.StandardButton.No, 2), (QMessageBox.StandardButton.Yes, 1)):
+        monkeypatch.setattr(
+            QMessageBox, "question", lambda *args: (questions.append(args[2]), answered)[1]
+        )
+        dialog.save_all_button.click()
+        assert [len(s.windows) for s in named(manager)] == [count]
+    assert questions == ['Replace the session "Work" with the windows open now?'] * 2
+    assert offered == ["", "Work", "Work"]
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_, **__: ("Other", False))
+    dialog.save_all_button.click()  # Canceled.
+    assert [s.name for s in named(manager)] == ["Work"]

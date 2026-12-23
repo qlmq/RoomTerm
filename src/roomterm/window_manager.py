@@ -182,6 +182,29 @@ class WindowManager(QObject):
         if session := self.library.add(NAMED, self._states([window]), name):
             window.set_session(session.id, 0, name)
 
+    def save_all(self, name: str, replaced: KeptSession | None = None) -> KeptSession | None:
+        """Keep all windows together as a named session, a new one or the one `replaced`.
+        A window follows only one: what it belonged to before stays as it is now."""
+        windows = [window for window in self.windows if window.terminals()]
+        self._update_named(self._states(windows))
+        for window in windows:
+            own = self.library.get(window.session) if window.session else None
+            if own and len(own.windows) == 1 and not (replaced and own.id == replaced.id):
+                window.name = window.shown_name  # The user knows it by that name.
+        states = self._states(windows)
+        if replaced:
+            session = self.library.replace_windows(replaced.id, states)
+        else:
+            session = self.library.add(NAMED, states, name)
+        if session is None:
+            return None
+        for window in self.windows:
+            if window in windows:
+                window.set_session(session.id, windows.index(window), name)
+            elif window.session == session.id:  # Empty now, and left out.
+                window.set_session(None)
+        return session
+
     def rename_session(self, session_id: str, name: str) -> None:
         self.library.rename(session_id, name)
         for window in self.windows:

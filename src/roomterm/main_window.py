@@ -428,7 +428,9 @@ class MainWindow(CustomTitleBarWindow):
 
     def set_session(self, session: str | None, slot: int = 0, name: str = "") -> None:
         """Make this one of the windows of a named session, or of none."""
-        self.session, self.slot, self._session_name = session, slot, name
+        self.session, self.slot = session, slot
+        # Numbered like the tabs, to tell the windows apart.
+        self._session_name = f"{name} ({slot + 1})" if slot else name
         self._update_title()
 
     def rename(self) -> None:

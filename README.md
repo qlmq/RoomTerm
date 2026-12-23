@@ -135,8 +135,10 @@ All settings and layouts are kept in the `data/` folder of the repository, which
 Choose "Sessions..." from the menu of the icon at the top left. Double-click a window or session, or press Enter, to open it.
 
 - Open windows: switches to the window. "Save with a name..." turns it into a saved session.
-- Saved sessions: follow the changes of their window while it is open, and stay until you delete them.
+- Saved sessions: follow the changes of their windows while they are open, and stay until you delete them.
 - Saved automatically: the state every 15 minutes, when a window was closed, and on exit. The latest 10 of each are kept. Giving one a name turns it into a saved session.
+
+"Save all windows..." keeps all open windows together in one saved session, which also opens them together. Windows opened later are not part of it: save again with the same name to replace it. A window follows only the session it was saved in last; an earlier one stays as it was then.
 
 Each session is a file in `data/sessions/`.
 

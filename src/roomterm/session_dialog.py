@@ -64,14 +64,17 @@ class SessionDialog(QDialog):
         self.open_button = QPushButton()
         self.open_button.setDefault(True)
         self.name_button = QPushButton()
+        self.save_all_button = QPushButton(tr("Save all windows..."))
+        self.save_all_button.setEnabled(any(window.terminals() for window in manager.windows))
         self.delete_button = QPushButton(tr("Delete"))
         close_button = QPushButton(tr("Close"))
         self.open_button.clicked.connect(self.open_current)
         self.name_button.clicked.connect(self.name_current)
+        self.save_all_button.clicked.connect(self.save_all)
         self.delete_button.clicked.connect(self.delete_current)
         close_button.clicked.connect(self.reject)
         buttons = QHBoxLayout()
-        for button in (self.name_button, self.delete_button):
+        for button in (self.name_button, self.delete_button, self.save_all_button):
             button.setAutoDefault(False)
             buttons.addWidget(button)
         close_button.setAutoDefault(False)
@@ -110,10 +113,8 @@ class SessionDialog(QDialog):
         if entry is None:
             return
         kept = self._kept(entry)
-        name, accepted = QInputDialog.getText(
-            self, "RoomTerm", tr("Name of the session:"), text=kept.name if kept else ""
-        )
-        if not accepted or not (name := name.strip()):
+        name = self._ask_name(kept.name if kept else "")
+        if not name:
             return
         if kept:
             self._try(lambda: self._manager.rename_session(kept.id, name))
@@ -121,27 +122,52 @@ class SessionDialog(QDialog):
             self._try(lambda: self._manager.name_window(entry, name))
         self._fill(select=entry)
 
+    def save_all(self) -> None:
+        """Save all windows together. With the name of a saved session, replaces that."""
+        kept = self._kept(self._manager.windows[-1])
+        name = self._ask_name(kept.name if kept and len(kept.windows) > 1 else "")
+        if not name:
+            return
+        named = (s for s in self._manager.library.sessions() if s.kind == library.NAMED)
+        same = next((session for session in named if session.name == name), None)
+        message = tr("Replace the session \"{name}\" with the windows open now?")
+        if same and not self._confirm(message.format(name=name)):
+            return
+        session = self._try(lambda: self._manager.save_all(name, same))
+        self._fill(select=session)
+
     def delete_current(self) -> None:
         entry = self.current()
         if not isinstance(entry, KeptSession):
             return
         if entry.kind == library.NAMED:
             message = tr("Delete the session \"{name}\"?").format(name=entry.name)
-            buttons = QMessageBox.StandardButton
-            answer = QMessageBox.question(
-                self, "RoomTerm", message, buttons.Yes | buttons.No, buttons.No
-            )
-            if answer != buttons.Yes:
+            if not self._confirm(message):
                 return
         self._try(lambda: self._manager.delete_session(entry.id))
         self._fill()
 
-    def _try(self, change: Callable[[], object]) -> None:
+    def _ask_name(self, name: str) -> str:
+        """Empty if canceled."""
+        name, accepted = QInputDialog.getText(
+            self, "RoomTerm", tr("Name of the session:"), text=name
+        )
+        return name.strip() if accepted else ""
+
+    def _confirm(self, question: str) -> bool:
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self, "RoomTerm", question, buttons.Yes | buttons.No, buttons.No
+        )
+        return answer == buttons.Yes
+
+    def _try[T](self, change: Callable[[], T]) -> T | None:
         try:
-            change()
+            return change()
         except OSError as error:
             message = tr("The session could not be changed:\n{error}").format(error=error)
             QMessageBox.warning(self, "RoomTerm", message)
+            return None
 
     def _kept(self, entry: MainWindow | KeptSession) -> KeptSession | None:
         """The session itself, or the named one the window belongs to."""
@@ -155,11 +181,10 @@ class SessionDialog(QDialog):
         busy = manager.panes_with_busy_claude()
         opened = self._section(tr("Open windows"))
         for window, state in reversed(list(zip(manager.windows, manager.states()))):
-            kept = self._kept(window)
             working = {dock.objectName() for owner, dock in busy if owner is window}
             details = tr("Claude Code is working") if working else ""
-            name = window.name or (kept.name if kept else "")  # As in the taskbar.
-            self._add(opened, window, name, details, [state], working)
+            # Named as in the taskbar.
+            self._add(opened, window, window.shown_name, details, [state], working)
         sessions = manager.library.sessions()
         named = self._section(tr("Saved sessions"))
         automatic = self._section(tr("Saved automatically"))
@@ -171,10 +196,13 @@ class SessionDialog(QDialog):
         for session in sessions:
             time = f"{session.saved_at:%Y-%m-%d %H:%M}"
             is_named = session.kind == library.NAMED
-            details = time if is_named else f"{kinds[session.kind]}   {time}"
+            details = [] if is_named else [kinds[session.kind]]
+            if (count := len(session.windows)) > 1:
+                details.append(tr("{count} windows").format(count=count))
             self._add(
-                named if is_named else automatic, session, session.name, details, session.windows
-            )
+                named if is_named else automatic, session, session.name,
+                "   ".join([*details, time]), session.windows,
+            )  # fmt: skip
         self._filter()
         self._select(select)
 
@@ -201,6 +229,7 @@ class SessionDialog(QDialog):
         panes = [pane for window in windows for pane in window.panes]
         item = QTreeWidgetItem(section, [name or _summary(windows), details])
         item.setData(0, _ENTRY, entry)
+        item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         item.setSizeHint(0, QSize(0, 28))
         profiles = self._manager.profiles
         for pane in panes:
