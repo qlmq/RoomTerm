@@ -86,7 +86,7 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
 
 ## Font and colors
 
-On the "Appearance" page of the settings you can choose the font and its size, the shape and blinking of the cursor, and the color scheme. A preview shows the font and cursor, and OK applies them to the open panes too. Color schemes are tried on the whole window as you select them; Cancel goes back.
+On the "Appearance" page of the settings you can choose the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), the shape and blinking of the cursor, and the color scheme. A preview shows the font and cursor, and OK applies them to the open panes too. Color schemes are tried on the whole window as you select them; Cancel goes back.
 
 The "Tabs" page has the font and height of the tabs, and whether they show their close button always, only under the mouse pointer, or never. These are tried on the window as well.
 
@@ -136,7 +136,7 @@ The main files in `src/roomterm/`:
 - `conpty.py`: calls the Windows pseudo console (ConPTY) API
 - `pty_session.py`: starts a shell and passes on its input and output
 - `terminal_widget.py`: a terminal pane, which connects the screen to a shell. The one for the next pane is prepared in the background; its shell starts only when the pane is opened
-- `terminal_view.py`, `terminal_glyphs.py`: draws the screen, and handles keys and the mouse
+- `terminal_view.py`, `terminal_font.py`, `terminal_glyphs.py`: draws the screen, and handles keys and the mouse
 - `ghostty_vt.py`: calls `libghostty-vt`, which interprets the output of the shells
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`

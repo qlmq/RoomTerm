@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent, QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
-    QFontMetricsF,
+    QGlyphRun,
     QGuiApplication,
     QImage,
     QInputMethodEvent,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from roomterm import ghostty_vt as vt
 from roomterm import terminal_glyphs
 from roomterm.appearance import COLOR_SCHEMES, Appearance
+from roomterm.terminal_font import Face
 
 # Around the text, in logical pixels. The scrollbar is in the right one.
 _LEFT, _TOP, _RIGHT, _BOTTOM = 10, 8, 10, 6
@@ -124,21 +125,18 @@ class TerminalView(QWidget):
         self._foreground = QColor(scheme["foreground"])
 
         self._ratio = self.devicePixelRatioF()
-        self._fonts = [
-            _font(appearance, self._ratio, bool(n & vt.BOLD), bool(n & vt.ITALIC))
+        pixels = appearance.font_size * self.logicalDpiY() / 72 * self._ratio
+        self._faces = [
+            Face(appearance.font_families, pixels, bool(n & vt.BOLD), bool(n & vt.ITALIC))
             for n in range(4)
         ]
-        metrics = QFontMetricsF(self._fonts[0])
-        advance = metrics.horizontalAdvance("M")
-        self._cell_width = max(1, round(advance))
-        self._cell_height = max(1, round(metrics.height()))
-        self._ascent = round(metrics.ascent())
-        for font in self._fonts:
-            # Whole pixels, or the text would drift away from its cells.
-            font.setLetterSpacing(
-                QFont.SpacingType.AbsoluteSpacing, self._cell_width - advance
-            )
-        self._widths: dict[tuple[str, int], float] = {}
+        self._cell_width, self._cell_height, self._baseline = self._faces[0].cell()
+        # Qt uses ClearType only in images of the format of the screen.
+        self._is_grayscale = appearance.antialiasing == "grayscale"
+        formats = QImage.Format
+        self._image_format = (
+            formats.Format_RGBX8888 if self._is_grayscale else formats.Format_RGB32
+        )
 
     # Output
 
@@ -210,7 +208,7 @@ class TerminalView(QWidget):
         width, height = terminal.cols * self._cell_width, terminal.rows * self._cell_height
         is_new = self._image is None or self._image.size().toTuple() != (width, height)
         if is_new:
-            self._image = QImage(width, height, QImage.Format.Format_RGB32)
+            self._image = QImage(width, height, self._image_format)
             self._image.fill(self._background)
             self._rows = [None] * terminal.rows
         moved, rows = terminal.read_frame(all_rows=is_new)
@@ -283,12 +281,11 @@ class TerminalView(QWidget):
     def _draw_run(self, painter: QPainter, top: int, run: vt.Run) -> None:
         width, height = self._cell_width, self._cell_height
         color = _color(_readable(run.fg, run.bg))
-        painter.setPen(color)
-        font = run.flags & (vt.BOLD | vt.ITALIC)
-        painter.setFont(self._fonts[font])
-        baseline = top + self._ascent
+        face = self._faces[run.flags & (vt.BOLD | vt.ITALIC)]
+        baseline = top + self._baseline
         if run.text:
-            painter.drawText(QPointF(run.start * width, baseline), run.text)
+            start = QPointF(run.start * width, baseline)
+            self._draw_glyphs(painter, start, color, face.ascii(run.text, width))
         for column, text, cells in run.others:
             left = column * width
             code = ord(text[0])
@@ -296,11 +293,10 @@ class TerminalView(QWidget):
                 exact = _color(run.fg)
                 terminal_glyphs.draw(painter, code, left, top, width, height, exact)
                 continue
-            advance = self._widths.get((text, font))
-            if advance is None:
-                metrics = QFontMetricsF(self._fonts[font])
-                advance = self._widths[text, font] = metrics.horizontalAdvance(text)
-            painter.drawText(QPointF(left + (cells * width - advance) / 2, baseline), text)
+            shape = face.shape(text)
+            # Whole pixels, for sharp lines.
+            start = QPointF(left + round((cells * width - shape.width) / 2), baseline)
+            self._draw_glyphs(painter, start, color, *shape.runs)
         if not run.flags & ~(vt.BOLD | vt.ITALIC):
             return
         left, length = run.start * width, (run.end - run.start) * width
@@ -313,6 +309,14 @@ class TerminalView(QWidget):
             painter.fillRect(left, top + height * 11 // 20, length, line, color)
         if run.flags & vt.OVERLINE:
             painter.fillRect(left, top, length, line, color)
+
+    def _draw_glyphs(
+        self, painter: QPainter, start: QPointF, color: QColor, *glyphs: QGlyphRun
+    ) -> None:
+        for pen in (color, _boost(color.rgb())) if self._is_grayscale else (color,):
+            painter.setPen(pen)
+            for run in glyphs:
+                painter.drawGlyphRun(start, run)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -361,8 +365,13 @@ class TerminalView(QWidget):
                     text=text if text.isascii() else "",
                     others=() if text.isascii() else ((cursor.x, text, cells),),
                 )  # fmt: skip
-                painter.setClipRect(x, y, width, height)
-                self._draw_run(painter, y, own)
+                cell = QImage(width, height, self._image_format)
+                cell.fill(color)
+                on_cell = QPainter(cell)
+                on_cell.translate(-x, -y)
+                self._draw_run(on_cell, y, own)
+                on_cell.end()
+                painter.drawImage(x, y, cell)
 
     def _cell_at(self, x: int, y: int) -> tuple[vt.Run | None, str, int]:
         """The run with the cell, and the text and width of the cell."""
@@ -377,17 +386,18 @@ class TerminalView(QWidget):
 
     def _paint_preedit(self, painter: QPainter) -> None:
         """What is being composed with an input method, over the text."""
-        font = self._fonts[0]
-        length = round(QFontMetricsF(font).horizontalAdvance(self._preedit))
-        x = self._cursor.x * self._cell_width
-        x = max(0, min(x, self._image.width() - length))
-        y = self._cursor.y * self._cell_height
-        painter.fillRect(x, y, length, self._cell_height, self._selection)
-        painter.setFont(font)
-        painter.setPen(self._foreground)
-        painter.drawText(QPointF(x, y + self._ascent), self._preedit)
+        shape = self._faces[0].shape(self._preedit)
+        width, height = max(1, round(shape.width)), self._cell_height
+        composed = QImage(width, height, self._image_format)
+        composed.fill(self._selection)
+        on_composed = QPainter(composed)
+        start = QPointF(0, self._baseline)
+        self._draw_glyphs(on_composed, start, self._foreground, *shape.runs)
         line = max(1, round(self._ratio))
-        painter.fillRect(x, y + self._cell_height - line, length, line, self._foreground)
+        on_composed.fillRect(0, height - line, width, line, self._foreground)
+        on_composed.end()
+        x = min(self._cursor.x * self._cell_width, self._image.width() - width)
+        painter.drawImage(max(0, x), self._cursor.y * height, composed)
 
     # Cursor
 
@@ -493,7 +503,7 @@ class TerminalView(QWidget):
                 int(self._cell_height / self._ratio),
             )
         if query == Qt.InputMethodQuery.ImFont:
-            return self._fonts[0]
+            return QFont(self._appearance.font_families, self._appearance.font_size)
         return super().inputMethodQuery(query)
 
     # Copy and paste
@@ -677,22 +687,18 @@ class TerminalView(QWidget):
         self.update()
 
 
-def _font(appearance: Appearance, ratio: float, is_bold: bool, is_italic: bool) -> QFont:
-    font = QFont()
-    font.setFamilies(appearance.font_families)
-    font.setPointSizeF(appearance.font_size * ratio)
-    font.setBold(is_bold)
-    font.setItalic(is_italic)
-    font.setKerning(False)
-    font.setStyleHint(QFont.StyleHint.Monospace)
-    for name in ("liga", "calt"):  # A character is as wide as its cell.
-        font.setFeature(QFont.Tag(name), 0)
-    return font
-
-
 @lru_cache(maxsize=4096)
 def _color(number: int) -> QColor:
     return QColor(number)
+
+
+@lru_cache(maxsize=4096)
+def _boost(number: int) -> QColor:
+    """What to draw grayscale text with once more. The lighter its color, the thinner it
+    is than that of Windows Terminal; the factor is measured."""
+    color = QColor(number)
+    color.setAlphaF(0.8 * ((color.redF() + color.greenF() + color.blueF()) / 3) ** 0.5)
+    return color
 
 
 @lru_cache(maxsize=4096)

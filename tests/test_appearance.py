@@ -39,7 +39,7 @@ def window():
 def shown(view):
     """The background that is drawn, and the font size and the cursor in use."""
     background = view.grab().toImage().pixelColor(view.width() // 2, view.height() - 2)
-    size = view._fonts[0].pointSizeF() / view.devicePixelRatioF()
+    size = view._faces[0].pixel_size * 72 / 96 / view.devicePixelRatioF()
     cursor = view.terminal.cursor
     return f"{background.name()} {size:g} {cursor.style} {cursor.is_blinking}"
 
@@ -67,11 +67,11 @@ def test_every_scheme_is_complete():
 def test_saved_values_are_checked():
     assert load_appearance() == Appearance()
     tabs = TabStyle("Georgia", 11, 40, "hover")
-    chosen = Appearance("Consolas", 15, "Nord", "bar", False, tabs)
+    chosen = Appearance("Consolas", 15, "cleartype", "Nord", "bar", False, tabs)
     settings.update(chosen.to_settings() | tabs.to_settings())
     assert load_appearance() == chosen
     settings.update({
-        "font_family": 3, "font_size": 900, "color_scheme": "Gone",
+        "font_family": 3, "font_size": 900, "antialiasing": "rainbow", "color_scheme": "Gone",
         "cursor_style": "star", "cursor_blink": "no",
         "tab_font_family": 3, "tab_font_size": 900, "tab_height": 1,
         "tab_close_button": "sometimes",
@@ -100,6 +100,7 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
     assert wait_until(lambda: shown(page.preview) == default)
     choose_scheme(page, "Solarized Light")
     page.font_size.setValue(15)
+    page.antialiasing.setCurrentText("ClearType")
     page.cursor_style.setCurrentText("Underline")
     page.cursor_blink.setChecked(False)
     changed = "#fdf6e3 15 underline False"
@@ -109,6 +110,7 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
     dialog.accept()
     window.manager.apply_settings()
     assert wait_until(lambda: shown(terminal) == changed)
+    assert load_appearance().antialiasing == "cleartype"
     new = window.add_pane(ads.RightDockWidgetArea).widget()
     assert wait_until(lambda: shown(new) == changed)
 

@@ -1,7 +1,7 @@
 """The terminal screen without a shell: what it draws, and what it does with input."""
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -14,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from roomterm.appearance import Appearance
+from roomterm.terminal_font import Face
 from roomterm.terminal_view import TerminalView, _contrast, _readable
 from roomterm.terminal_widget import TerminalPreview
 from qt_wait import pause, wait_until
@@ -119,6 +120,33 @@ def test_text_and_colors_are_drawn(view):
     assert colors(view, 6, 0) == {"#cccccc"}
     show(view, "\x1b[H\x1b[K")
     assert colors(view, 0, 0, 7) == {BACKGROUND}
+
+
+def has_colored_edges(view):
+    """Whether gray text has colors, as ClearType gives it."""
+    image = view.grab().toImage()
+    found = (image.pixelColor(x, y) for x in range(200) for y in range(60))
+    return any(abs(color.red() - color.blue()) > 8 for color in found)
+
+
+def test_antialiasing(view):
+    show(view, "gray text\b")  # With the cursor on the last letter.
+    assert not has_colored_edges(view)
+    QApplication.sendEvent(view, QInputMethodEvent("にほんabc", []))
+    assert not has_colored_edges(view)
+    QApplication.sendEvent(view, QInputMethodEvent("", []))
+    view.set_appearance(Appearance(cursor_blink=False, antialiasing="cleartype"))
+    is_on = QSettings(r"HKEY_CURRENT_USER\Control Panel\Desktop", QSettings.NativeFormat)
+    if is_on.value("FontSmoothing") == "2" and is_on.value("FontSmoothingType") == 2:
+        assert has_colored_edges(view)
+
+
+def test_the_size_of_the_font_is_not_rounded():
+    # A letter is half as wide as the font is high.
+    assert Face(["MS Gothic"], 44 / 3, False, False).cell()[:2] == (7, 15)
+    assert Face(["MS Gothic"], 15, False, False).cell()[:2] == (8, 15)
+    width = Face(["MS Gothic"], 44 / 3, False, False).shape("日").width
+    assert width == pytest.approx(44 / 3, abs=0.1)
 
 
 def test_scrolled_text_looks_as_if_drawn_anew(view):

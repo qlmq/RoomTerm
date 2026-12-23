@@ -23,6 +23,7 @@ from roomterm import settings
 
 FONT_FAMILY = "font_family"
 FONT_SIZE = "font_size"  # In points.
+ANTIALIASING = "antialiasing"
 COLOR_SCHEME = "color_scheme"
 CURSOR_STYLE = "cursor_style"
 CURSOR_BLINK = "cursor_blink"
@@ -35,6 +36,7 @@ MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
 MAX_TAB_FONT_SIZE = 24
 MIN_TAB_HEIGHT, MAX_TAB_HEIGHT = 22, 60  # The close button needs 22.
 CLOSE_BUTTON_MODES = ("always", "hover", "never")
+ANTIALIASING_MODES = ("grayscale", "cleartype")
 CURSOR_STYLES = ("block", "bar", "underline")
 
 # Used for what the chosen font lacks, such as Japanese, or if it is not installed.
@@ -67,6 +69,7 @@ class TabStyle:
 class Appearance:
     font_family: str = "Cascadia Mono"
     font_size: int = 12
+    antialiasing: str = "grayscale"  # As in Windows Terminal.
     color_scheme: str = "Campbell"
     cursor_style: str = "block"
     cursor_blink: bool = True
@@ -77,6 +80,7 @@ class Appearance:
         return {
             FONT_FAMILY: self.font_family,
             FONT_SIZE: self.font_size,
+            ANTIALIASING: self.antialiasing,
             COLOR_SCHEME: self.color_scheme,
             CURSOR_STYLE: self.cursor_style,
             CURSOR_BLINK: self.cursor_blink,
@@ -91,11 +95,15 @@ class Appearance:
 def load_appearance() -> Appearance:
     default = Appearance()
     size = settings.get(FONT_SIZE, default.font_size)
+    antialiasing = settings.get(ANTIALIASING, default.antialiasing)
     scheme = settings.get(COLOR_SCHEME, default.color_scheme)
     cursor = settings.get(CURSOR_STYLE, default.cursor_style)
     return Appearance(
         font_family=settings.get(FONT_FAMILY, "") or default.font_family,
         font_size=min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE),
+        antialiasing=(
+            antialiasing if antialiasing in ANTIALIASING_MODES else default.antialiasing
+        ),
         color_scheme=scheme if scheme in COLOR_SCHEMES else default.color_scheme,
         cursor_style=cursor if cursor in CURSOR_STYLES else default.cursor_style,
         cursor_blink=settings.get(CURSOR_BLINK, default.cursor_blink),

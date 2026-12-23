@@ -113,6 +113,10 @@ class AppearancePage(SettingsPage):
         self.font_size.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE)
         self.font_size.setSuffix(tr(" pt"))
         self.font_size.setValue(saved.font_size)
+        self.antialiasing = QComboBox()
+        self.antialiasing.addItem(tr("Grayscale"), "grayscale")
+        self.antialiasing.addItem("ClearType", "cleartype")
+        self.antialiasing.setCurrentIndex(self.antialiasing.findData(saved.antialiasing))
         self.cursor_style = QComboBox()
         for text, style in (
             (tr("Block"), "block"),
@@ -137,6 +141,7 @@ class AppearancePage(SettingsPage):
 
         form = QFormLayout()
         form.addRow(tr("Font"), _row(self.font_family, self.font_size))
+        form.addRow(tr("Antialiasing"), _row(self.antialiasing))
         form.addRow(tr("Cursor"), _row(self.cursor_style, self.cursor_blink))
         colors = QHBoxLayout()
         colors.setSpacing(12)
@@ -152,6 +157,7 @@ class AppearancePage(SettingsPage):
         for changed in (
             self.font_family.currentTextChanged,
             self.font_size.valueChanged,
+            self.antialiasing.currentIndexChanged,
             self.cursor_style.currentIndexChanged,
             self.cursor_blink.toggled,
             self.schemes.currentRowChanged,
@@ -178,6 +184,7 @@ class AppearancePage(SettingsPage):
         return Appearance(
             font_family=self.font_family.currentText(),
             font_size=self.font_size.value(),
+            antialiasing=self.antialiasing.currentData(),
             color_scheme=self.schemes.currentItem().data(Qt.ItemDataRole.UserRole),
             cursor_style=self.cursor_style.currentData(),
             cursor_blink=self.cursor_blink.isChecked(),

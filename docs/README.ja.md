@@ -86,7 +86,7 @@ Claude Code など、対応を問い合わせてくるプログラムには、Sh
 
 ## フォントと配色
 
-設定画面の「Appearance」で、フォントと大きさ、カーソルの形と点滅、配色を選べます。フォントとカーソルは右側の見本で確かめられ、OK を押すと開いているペインにも反映されます。配色は選んだ時点で窓全体が試し表示になり、キャンセルで元に戻ります。
+設定画面の「Appearance」で、フォントと大きさ、アンチエイリアス（Windows Terminal と同じグレースケールか、ClearType）、カーソルの形と点滅、配色を選べます。フォントとカーソルは右側の見本で確かめられ、OK を押すと開いているペインにも反映されます。配色は選んだ時点で窓全体が試し表示になり、キャンセルで元に戻ります。
 
 「Tabs」では、タブのフォントと高さ、×ボタンの表示（常に表示、カーソルを合わせたときだけ、表示しない）を選べます。これも、選んだ時点で試し表示になります。
 
@@ -136,7 +136,7 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 - `conpty.py`: Windows の疑似コンソール（ConPTY）API の呼び出し
 - `pty_session.py`: シェルを起動し、入出力を中継
 - `terminal_widget.py`: 端末のペイン。画面とシェルをつなぐ（次に開くペインの分を1つ、裏で先に用意しておく。シェルは開くまで起動しない）
-- `terminal_view.py`, `terminal_glyphs.py`: 端末画面の描画と、キー・マウスの処理
+- `terminal_view.py`, `terminal_font.py`, `terminal_glyphs.py`: 端末画面の描画と、キー・マウスの処理
 - `ghostty_vt.py`: シェルの出力を解釈する `libghostty-vt` の呼び出し
 - `window_manager.py`: 複数のウィンドウの管理と、まとめての保存・復元
 - `main_window.py`: 1つのウィンドウと、`PySide6-QtAds` によるドッキング
