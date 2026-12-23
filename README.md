@@ -8,22 +8,28 @@ A terminal for Windows whose panes you can dock and arrange freely (an early pro
 
 ## Requirements
 
-- Windows 11 (the only version it has been tried on)
-- [uv](https://docs.astral.sh/uv/), which takes care of Python 3.15 and the libraries
+- Windows 11 on an x64 PC. Other versions of Windows have not been tried. ARM PCs are not supported, since the terminal library included is for x64 only
+- A recent version of [uv](https://docs.astral.sh/uv/getting-started/installation/), which takes care of Python 3.15 and the libraries
 
 ## Getting started
 
-Download or clone this repository, and run this in its folder:
-
 ```powershell
+git clone https://github.com/qlmq/RoomTerm.git
+cd RoomTerm
 uv run roomterm
 ```
 
+Without Git, choose "Download ZIP" under "Code" on GitHub, extract it, and run the last command in its folder.
+
 The first start takes a while, since the libraries have to be downloaded.
 
-Double-click `make-shortcut.bat` to create a shortcut in this folder that starts RoomTerm without a console window. It asks whether to create one on the desktop and in the Start menu too. Run it again after moving the folder or recreating `.venv`.
+After that, double-click `make-shortcut.bat` to create a shortcut in this folder that starts RoomTerm without a console window. It asks whether to create one on the desktop and in the Start menu too. Run it again after moving the folder or recreating `.venv`.
 
 Starting RoomTerm while it is running opens a new window. Otherwise, all windows of the last time are restored.
+
+To update, quit RoomTerm, run `git pull`, and start it once with `uv run roomterm`, which updates the libraries too. If you downloaded the ZIP, extract the new one and move your `data/` folder, which has the settings and layouts, into it.
+
+To remove RoomTerm, delete its folder and the shortcuts. It stores nothing anywhere else.
 
 ## Usage
 
@@ -38,26 +44,17 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
 
-All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to reopening a closed tab, renaming a tab or window, opening a new window, the session manager, reopening a window as administrator, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
+All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to the other commands of the menus, such as reopening a closed tab, renaming a tab, opening a new window or restarting, which have none by default. Programs in the terminal no longer get the keys you assign.
+
+### Selecting and pasting
 
 Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
 
-Copied files, including new screenshots of the Snipping Tool, are pasted as their paths. Claude Code turns those of images into `[Image #1]`.
+Copied files, including new screenshots of the Snipping Tool, are pasted as their paths.
 
-Claude Code, and other programs that ask for it, can tell Shift+Enter and Ctrl+Enter from Enter. In Claude Code, Shift+Enter starts a new line. You can change that in [its own key bindings](https://code.claude.com/docs/en/keybindings), `~/.claude/keybindings.json`. For example, to start a new line with Enter and send with Shift+Enter:
+### Tabs and windows
 
-```json
-{
-  "bindings": [
-    {
-      "context": "Chat",
-      "bindings": { "enter": "chat:newline", "shift+enter": "chat:submit" }
-    }
-  ]
-}
-```
-
-Middle-clicking the free part of a tab bar again reopens the tab closed before that, up to 20 for each window. A reopened tab has its name, shell, folder and Claude Code conversation, but the shell is started anew. In a window without panes, double-click and middle-click work anywhere.
+Middle-click the free part of a tab bar to reopen the tab closed last, and again for the ones before, up to 20 for each window. A reopened tab has its name, shell and folder, but the shell is started anew. In a window without panes, double-click and middle-click work anywhere.
 
 What a double-click and a middle-click do, on a tab and on the free part of a tab bar, can be changed on the "Mouse" page of the settings.
 
@@ -69,13 +66,13 @@ Click the icon at the top left for a menu of the window and RoomTerm itself. "Re
 
 The menu also restarts or quits RoomTerm. Both apply to all windows. The window's close button closes only that window.
 
-While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit. On the "General" page of the settings, you can have it always ask before restarting or quitting. Closing the last window counts as quitting.
+On the "General" page of the settings, you can have RoomTerm ask before restarting or quitting. Closing the last window counts as quitting.
 
 To move a tab to another window, choose "Move to another window" from its context menu and then the window, or a new one. The shell goes on running, with everything in it. A window left without panes closes. Dragging works only within a window.
 
 ## Shells
 
-The toolbar in the title bar has a button for each shell found on your computer: PowerShell, PowerShell 7, Command Prompt, every WSL distribution, and Git Bash.
+The toolbar in the title bar has a button for each shell found on your computer: PowerShell, PowerShell 7, Command Prompt, every WSL distribution (not tested yet), and Git Bash.
 
 - Click: open in a new tab
 - Alt+click: open in a split to the right
@@ -85,12 +82,12 @@ The toolbar in the title bar has a button for each shell found on your computer:
 
 New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That and the default shell itself can be changed on the "General" page of the settings.
 
-Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd` and `env` are optional.
+Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd`, the folder to start in, and `env`, environment variables to add, are optional. Restart RoomTerm to have changes take effect.
 
 ```json
 {
   "profiles": [
-    {"name": "Project", "command": ["pwsh.exe", "-NoLogo"], "cwd": "C:/Dev", "env": {"MODE": "dev"}}
+    {"name": "Project", "command": ["pwsh.exe", "-NoLogo"], "cwd": "~/my-project", "env": {"MODE": "dev"}}
   ]
 }
 ```
@@ -116,6 +113,15 @@ Rights cannot be mixed within a window: any program could then control the admin
 
 Administrator windows are not saved, and so not restored at the next start. A window you reopened as administrator is kept in the session manager under "Saved automatically". Its layout also comes back at the next start if it was the last window, but without resuming Claude Code. Restarting and quitting apply to the windows opened together: administrator windows are separate from the others, and from each other. They use the same settings; changes show in the others when they are started again.
 
+## Claude Code
+
+RoomTerm is not made for any one program, but it has some extras for [Claude Code](https://claude.com/claude-code):
+
+- Its conversations are restored with the windows, reopened tabs and sessions. RoomTerm runs `claude --resume` in the same folder, without the options Claude Code was started with. For this, it reads the session information in `~/.claude`, but does not change it or send it anywhere.
+- While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit.
+- Shift+Enter starts a new line. You can change that in the [key bindings of Claude Code](https://code.claude.com/docs/en/keybindings). Other programs that ask for it can tell Shift+Enter and Ctrl+Enter from Enter too.
+- Image files and new screenshots of the Snipping Tool become `[Image #1]` when you paste them.
+
 ## Font and colors
 
 All of this is on the "Appearance" page of the settings, with a preview:
@@ -136,13 +142,11 @@ The position and names of the open windows and the layout, tab names, shells and
 
 The shells are started anew, so running programs and the contents of the screen do not come back.
 
-The shells tell RoomTerm their current folder with an invisible sequence each time they show the prompt; their configuration files are not changed. This works with PowerShell, PowerShell 7, Command Prompt and Git Bash. Network folders (`\\server\...`) are not restored.
-
-Claude Code conversations are reopened by running `claude --resume` in the same folder, without the options it was started with. RoomTerm reads the session information in `~/.claude` for this. It does not change it or send it anywhere.
+The shells tell RoomTerm their current folder with an invisible sequence each time they show the prompt; their configuration files are not changed. This works with PowerShell, PowerShell 7, Command Prompt and Git Bash, but not yet with WSL. Network folders (`\\server\...`) are not restored.
 
 To go back to the initial layout, delete `data/session.json` while RoomTerm is closed.
 
-All settings and layouts are kept in the `data/` folder of the repository, which Git ignores.
+All settings and layouts are kept in `data/` in the folder of RoomTerm, which Git ignores.
 
 ## Session manager
 
@@ -192,6 +196,7 @@ The main files in `src/roomterm/`:
 - `settings_dialog.py`, `settings.py`: the settings window, and saving the settings
 - `shortcuts.py`: the commands for keyboard shortcuts and the toolbar, and their keys
 - `toolbar.py`: which buttons the toolbar has
+- `clicks.py`: the clicks on tabs and tab bars, and what they can do
 
 `vendor/` has `libghostty-vt`, the terminal library of [Ghostty](https://ghostty.org), as distributed for Windows (MIT; the version and source are in `versions.json`).
 
