@@ -10,7 +10,7 @@ from functools import partial
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics, QKeySequence
+from PySide6.QtGui import QFontMetrics, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -25,13 +25,14 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from roomterm import clicks, i18n, settings, shortcuts, theme
+from roomterm import clicks, i18n, settings, shortcuts, theme, toolbar
 from roomterm.appearance import (
     COLOR_SCHEMES,
     MAX_FONT_SIZE,
@@ -81,7 +82,7 @@ class SettingsPage(QWidget):
 
 
 class GeneralPage(SettingsPage):
-    def __init__(self) -> None:
+    def __init__(self, profiles: ProfileSet) -> None:
         super().__init__()
         self.title = tr("General")
         self.language = QComboBox()
@@ -94,6 +95,19 @@ class GeneralPage(SettingsPage):
         form.setContentsMargins(0, 0, 0, 0)
         form.addRow(tr("Language"), self.language)
         form.addRow("", _note(tr("The language changes when RoomTerm is started again.")))
+        self.default_shell = QComboBox()
+        for profile in profiles.profiles:
+            self.default_shell.addItem(theme.shell_icon(profile), profile.name)
+        self.default_shell.setCurrentText(profiles.default.name)
+        form.addRow(tr("Default shell"), self.default_shell)
+        self.new_tab = QComboBox()
+        self.new_tab.addItem(tr("Same shell as the current pane"), False)
+        self.new_tab.addItem(tr("Default shell"), True)
+        uses_default = settings.get(settings.NEW_TAB_USES_DEFAULT, False)
+        self.new_tab.setCurrentIndex(self.new_tab.findData(uses_default))
+        form.addRow(tr("New tab"), self.new_tab)
+        form.addRow("", _note(tr("The default shell is also used when no pane is open. Splits "
+                                 "use the shell of the current pane.")))  # fmt: skip
         self.confirm_restart = QCheckBox(tr("Restart RoomTerm"))
         self.confirm_restart.setChecked(settings.get(settings.CONFIRM_RESTART, False))
         self.confirm_quit = QCheckBox(tr("Quit RoomTerm"))
@@ -105,6 +119,8 @@ class GeneralPage(SettingsPage):
     def values(self) -> dict[str, Any]:
         return {
             i18n.LANGUAGE_SETTING: self.language.currentData(),
+            settings.DEFAULT_SHELL: self.default_shell.currentText(),
+            settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
             settings.CONFIRM_RESTART: self.confirm_restart.isChecked(),
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
         }
@@ -255,60 +271,160 @@ class AppearancePage(SettingsPage):
         return self.chosen().to_settings()
 
 
-class ShellsPage(SettingsPage):
+class ToolbarPage(SettingsPage):
+    """Two lists, of the buttons in the toolbar and of the others, to drag them between."""
+
+    changed = Signal(list)  # All buttons now chosen.
+
     def __init__(self, profiles: ProfileSet) -> None:
         super().__init__()
-        self.title = tr("Shells")
-        self.default = QComboBox()
-        self.new_tab = QComboBox()
-        self.new_tab.addItem(tr("Same shell as the current pane"), False)
-        self.new_tab.addItem(tr("Default shell"), True)
-        uses_default = settings.get(settings.NEW_TAB_USES_DEFAULT, False)
-        self.new_tab.setCurrentIndex(self.new_tab.findData(uses_default))
-        self.toolbar = QListWidget()
-        self.toolbar.setIconSize(QSize(16, 16))
-        self.toolbar.setDragDropMode(QListWidget.DragDropMode.InternalMove)
-        hidden = settings.get(settings.HIDDEN_SHELLS, [])
-        for profile in profiles.profiles:
-            icon = theme.shell_icon(profile)
-            self.default.addItem(icon, profile.name)
-            item = QListWidgetItem(icon, profile.name, self.toolbar)
-            flags = Qt.ItemFlag
-            item.setFlags(
-                flags.ItemIsEnabled | flags.ItemIsSelectable
-                | flags.ItemIsUserCheckable | flags.ItemIsDragEnabled
-            )  # fmt: skip
-            shown = profile.name not in hidden
-            item.setCheckState(Qt.CheckState.Checked if shown else Qt.CheckState.Unchecked)
-        self.default.setCurrentText(profiles.default.name)
+        self.title = tr("Toolbar")
+        self._profiles = profiles
+        self._texts = toolbar.texts(profiles)
+        self._shells = {toolbar.shell_button(p.name): p for p in profiles.profiles}
+        self.shown, self.others = _ButtonList(), _ButtonList()
+        self.shown.dropped.connect(self._drop_on_toolbar)
+        self.others.dropped.connect(self._drop_on_others)
+        self.shown.itemDoubleClicked.connect(lambda: self._remove(self.shown.currentRow()))
+        self.others.itemDoubleClicked.connect(lambda: self._add_current())
+        reset = QPushButton(tr("Restore defaults"))
+        reset.setAutoDefault(False)
+        reset.clicked.connect(self._reset)
 
+        lists = QHBoxLayout()
+        lists.setSpacing(16)
+        for title, view in (
+            (tr("Toolbar, from left to right"), self.shown),
+            (tr("Buttons to add"), self.others),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(6)
+            column.addWidget(_group_title(title))
+            column.addWidget(view, 1)
+            lists.addLayout(column, 1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        form = QFormLayout()
-        form.addRow(tr("Default shell"), self.default)
-        form.addRow(tr("New tab"), self.new_tab)
-        layout.addLayout(form)
-        layout.addWidget(_note(tr("The default shell is also used when no pane is open. Splits "
-                                  "use the shell of the current pane.")))  # fmt: skip
-        layout.addSpacing(12)
-        layout.addWidget(QLabel(tr("Show in the toolbar")))
-        layout.addWidget(self.toolbar, 1)
-        layout.addWidget(_note(tr("Shells found on this computer, and your own from "
-                                  "data/profiles.json. Drag them to change the order.")))  # fmt: skip
+        layout.addLayout(lists, 1)
+        layout.addWidget(_note(tr(
+            "Drag the buttons to move, add or remove them, or double-click them to add or "
+            "remove them. What follows a flexible space is at the right. The shells are those "
+            "found on this computer, and your own from data/profiles.json."
+        )))  # fmt: skip
+        layout.addLayout(_row(reset))
+        self._show(toolbar.load(profiles))
+
+    def buttons(self) -> list[str]:
+        items = [self.shown.item(row) for row in range(self.shown.count())]
+        return [item.data(Qt.ItemDataRole.UserRole) for item in items]
+
+    def refresh_icons(self) -> None:
+        """Take the icons from the theme again after it changed."""
+        for view in (self.shown, self.others):
+            for row in range(view.count()):
+                item = view.item(row)
+                item.setIcon(self._icon(item.data(Qt.ItemDataRole.UserRole)))
+
+    def _icon(self, button: str) -> QIcon:
+        if profile := self._shells.get(button):
+            return theme.shell_icon(profile)
+        return theme.icon(toolbar.icon_name(button)) if button in self._texts else QIcon()
+
+    def _new_item(self, button: str) -> QListWidgetItem:
+        item = QListWidgetItem(self._icon(button), self._texts.get(button, button))
+        item.setData(Qt.ItemDataRole.UserRole, button)
+        item.setSizeHint(QSize(0, 28))
+        flags = Qt.ItemFlag  # Without the one for dropping: that goes between them.
+        item.setFlags(flags.ItemIsEnabled | flags.ItemIsSelectable | flags.ItemIsDragEnabled)
+        return item
+
+    def _show(self, buttons: list[str]) -> None:
+        self.shown.clear()
+        for button in buttons:
+            self._insert(self.shown.count(), button)
+        self._show_others()
+
+    def _insert(self, row: int, button: str) -> None:
+        self.shown.insertItem(row, item := self._new_item(button))
+        # Not installed just now: keeps its place unseen.
+        item.setHidden(button not in self._texts)
+
+    def _show_others(self) -> None:
+        position = self.others.verticalScrollBar().value()
+        self.others.clear()
+        shown = self.buttons()
+        for button in self._texts:
+            if button in toolbar.GAPS or button not in shown:
+                self.others.addItem(self._new_item(button))
+        self.others.verticalScrollBar().setValue(position)
+
+    def _drop_on_toolbar(self, source: QListWidget, row: int) -> None:
+        button = source.currentItem().data(Qt.ItemDataRole.UserRole)
+        if source is self.shown:
+            old = self.shown.currentRow()
+            self.shown.takeItem(old)
+            row -= old < row
+        self._add(button, row)
+
+    def _drop_on_others(self, source: QListWidget, _row: int) -> None:
+        if source is self.shown:
+            self._remove(self.shown.currentRow())
+
+    def _add_current(self) -> None:
+        """Add it after the selected button, or else where the left part ends."""
+        row = self.shown.currentRow() + 1
+        if not row:
+            buttons = [*self.buttons(), toolbar.SPACE]
+            row = buttons.index(toolbar.SPACE)
+        self._add(self.others.currentItem().data(Qt.ItemDataRole.UserRole), row)
+
+    def _add(self, button: str, row: int) -> None:
+        self._insert(row, button)
+        self.shown.setCurrentRow(row)
+        self._show_others()
+        self.changed.emit(self.buttons())
+
+    def _remove(self, row: int) -> None:
+        self.shown.takeItem(row)
+        self._show_others()
+        self.changed.emit(self.buttons())
+
+    def _reset(self) -> None:
+        self._show(toolbar.default(self._profiles))
+        self.changed.emit(self.buttons())
 
     def values(self) -> dict[str, Any]:
-        items = [self.toolbar.item(row) for row in range(self.toolbar.count())]
-        listed = [item.text() for item in items]
-        # Keep the choices for shells that are missing just now.
-        order = listed + [n for n in settings.get(settings.SHELL_ORDER, []) if n not in listed]
-        hidden = [n for n in settings.get(settings.HIDDEN_SHELLS, []) if n not in listed]
-        hidden += [i.text() for i in items if i.checkState() == Qt.CheckState.Unchecked]
-        return {
-            settings.DEFAULT_SHELL: self.default.currentText(),
-            settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
-            settings.SHELL_ORDER: order,
-            settings.HIDDEN_SHELLS: hidden,
-        }
+        return toolbar.to_settings(self.buttons(), self._profiles)
+
+
+class _ButtonList(QListWidget):
+    dropped = Signal(QListWidget, int)  # Where its current item comes from, and to which row.
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("buttons")
+        self.setIconSize(QSize(16, 16))
+        self.setDragDropMode(QListWidget.DragDropMode.DragDrop)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+
+    def supportedDropActions(self) -> Qt.DropAction:
+        return Qt.DropAction.MoveAction | Qt.DropAction.CopyAction
+
+    def dropEvent(self, event) -> None:
+        """Leaves it to the page: the library would make another item, without the flags."""
+        source = event.source()
+        if not isinstance(source, _ButtonList):
+            return
+        position = event.position().toPoint()
+        at, row = self.indexAt(position), self.count()
+        if at.isValid():
+            row = at.row() + (position.y() > self.visualRect(at).center().y())
+        # Else the source would remove its item, which is done already.
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        self.stopAutoScroll()
+        self.setState(self.State.NoState)  # Hides the mark where it would be dropped.
+        self.viewport().update()
+        self.dropped.emit(source, row)
 
 
 class ShortcutsPage(SettingsPage):
@@ -336,9 +452,15 @@ class ShortcutsPage(SettingsPage):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_note(tr("Click a field and press the keys. Programs in the "
                                   "terminal no longer get keys that are set here.")))  # fmt: skip
-        layout.addLayout(form)
+        fields = QWidget()
+        fields.setLayout(form)
+        form.setContentsMargins(0, 0, 0, 0)
+        scroll_area = QScrollArea()
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setWidget(fields)
+        layout.addWidget(scroll_area, 1)
         layout.addWidget(self.message)
-        layout.addStretch(1)
         layout.addLayout(_row(reset))
 
     def _change(self, command: str, keys: QKeySequence) -> None:
@@ -400,6 +522,7 @@ class MousePage(SettingsPage):
 class SettingsDialog(QDialog):
     # An Appearance to be shown until the dialog closes; it is not saved yet.
     style_chosen = Signal(object)
+    toolbar_chosen = Signal(list)  # Likewise, its buttons.
 
     def __init__(self, parent: QWidget, profiles: ProfileSet) -> None:
         super().__init__(parent)
@@ -411,10 +534,12 @@ class SettingsDialog(QDialog):
         self._style_timer = QTimer(self, singleShot=True, interval=STYLE_DELAY_MS)
         self._style_timer.timeout.connect(self._choose_style)
         self._look.style_changed.connect(self._style_timer.start)
+        self._toolbar = ToolbarPage(profiles)
+        self._toolbar.changed.connect(self.toolbar_chosen)
         self.pages: list[SettingsPage] = [
-            GeneralPage(),
+            GeneralPage(profiles),
             self._look,
-            ShellsPage(profiles),
+            self._toolbar,
             ShortcutsPage(),
             MousePage(),
         ]
@@ -448,6 +573,9 @@ class SettingsDialog(QDialog):
         layout.addLayout(content, 1)
         self._color_caption()
 
+    def show_toolbar_page(self) -> None:
+        self.sidebar.setCurrentRow(self.pages.index(self._toolbar))
+
     def _fit_sidebar(self) -> None:
         """Make room for the titles in the interface font."""
         metrics = QFontMetrics(QApplication.font())
@@ -459,6 +587,7 @@ class SettingsDialog(QDialog):
 
     def _choose_style(self) -> None:
         self.style_chosen.emit(self._look.style())
+        self._toolbar.refresh_icons()
         self._fit_sidebar()
         self._color_caption()
 
@@ -577,8 +706,19 @@ def _row(*widgets: QWidget) -> QHBoxLayout:
     return layout
 
 
+class _Note(QLabel):
+    """Says how high it is only for a given width: a form would otherwise leave room for
+    the text wrapped much sooner."""
+
+    def sizeHint(self) -> QSize:
+        return QSize(super().sizeHint().width(), self.fontMetrics().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), self.fontMetrics().height())
+
+
 def _note(text: str) -> QLabel:
-    label = QLabel(text)
+    label = _Note(text)
     label.setObjectName("note")
     label.setWordWrap(True)
     return label

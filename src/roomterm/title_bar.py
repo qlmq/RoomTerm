@@ -4,12 +4,21 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QSizePolicy,
+    QToolButton,
+    QWidget,
+)
 
 from roomterm import theme
 from roomterm.i18n import tr
 
 HEIGHT = 40
+_SPACING = 2  # Between the buttons.
 
 
 class TitleBar(QWidget):
@@ -20,7 +29,7 @@ class TitleBar(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setFixedHeight(HEIGHT)
 
-        self._logo = self._tool_button()
+        self._logo = _tool_button()
         self._logo.setObjectName("logo")
         self._logo.setIconSize(QSize(18, 18))
         self._logo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -28,13 +37,7 @@ class TitleBar(QWidget):
         self._shield.setContentsMargins(4, 0, 6, 0)
         self._shield.setToolTip(tr("The shells in this window have administrator rights"))
         self._shield.hide()
-        self._shells = QHBoxLayout()
-        self._tools = QHBoxLayout()
-        for group in (self._shells, self._tools):
-            group.setSpacing(2)
-        separator = QFrame()
-        separator.setObjectName("separator")
-        separator.setFixedSize(1, 18)
+        self.toolbar = Toolbar()
         self._minimize = self._window_button(tr("Minimize"), window.showMinimized)
         # No tooltip: Windows shows its snap layouts here.
         self.maximize_button = self._window_button("", self.toggle_maximized)
@@ -47,16 +50,7 @@ class TitleBar(QWidget):
         layout.addWidget(self._logo)
         layout.addWidget(self._shield)
         layout.addSpacing(3)
-        layout.addLayout(self._shells)
-        layout.addSpacing(6)
-        layout.addWidget(separator)
-        layout.addSpacing(6)
-        layout.addLayout(self._tools)
-        # Always leave some empty bar to drag the window by.
-        layout.addSpacing(60)
-        layout.addStretch()
-        self._settings = self._tool_button()
-        layout.addWidget(self._settings)
+        layout.addWidget(self.toolbar, 1)
         layout.addSpacing(6)
         for button in (self._minimize, self.maximize_button, self._close):
             layout.addWidget(button)
@@ -68,6 +62,7 @@ class TitleBar(QWidget):
         self._shield.setPixmap(theme.icon("shield").pixmap(16))
         self._minimize.setIcon(theme.icon("minimize"))
         self._close.setIcon(theme.icon("close"))
+        self.toolbar.more.setIcon(theme.icon("tabs-menu"))
         self.update_maximize_icon()
 
     def show_shield(self) -> None:
@@ -77,40 +72,6 @@ class TitleBar(QWidget):
     def set_app_menu(self, menu: QMenu) -> None:
         """Set the menu that a click on the logo opens."""
         self._logo.setMenu(menu)
-
-    def add_tool(self, action: QAction) -> None:
-        button = self._tool_button()
-        button.setDefaultAction(action)
-        self._tools.addWidget(button)
-
-    def set_settings_action(self, action: QAction) -> None:
-        self._settings.setDefaultAction(action)
-
-    def clear_shells(self) -> None:
-        while item := self._shells.takeAt(0):
-            item.widget().hide()
-            item.widget().deleteLater()  # One may be handling a click right now.
-
-    def add_shell(self, icon: QIcon, tooltip: str, clicked, menu_requested) -> None:
-        """Add a button; `menu_requested` gets the global position of a right click."""
-        button = self._tool_button()
-        button.setIcon(icon)
-        button.setToolTip(tooltip)
-        button.clicked.connect(lambda: clicked())
-        button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        button.customContextMenuRequested.connect(
-            lambda position: menu_requested(button.mapToGlobal(position))
-        )
-        self._shells.addWidget(button)
-
-    @staticmethod
-    def _tool_button() -> QToolButton:
-        button = QToolButton()
-        button.setProperty("role", "tool")
-        button.setFixedSize(32, 30)
-        button.setIconSize(QSize(16, 16))
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Keep typing in the terminal.
-        return button
 
     def is_draggable_at(self, position: QPoint) -> bool:
         """Whether this spot is empty bar rather than a button."""
@@ -146,3 +107,126 @@ class TitleBar(QWidget):
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.clicked.connect(lambda: handler())
         return button
+
+
+class Toolbar(QWidget):
+    """The part with the buttons that can be chosen. Those that there is no room for are in
+    the menu of another button: first the ones before the last space, from its end."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.items: list[QWidget] = []
+        self.more = _tool_button()
+        self.more.setToolTip(tr("More buttons"))
+        self.more.setObjectName("more")
+        self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.more)
+        menu.aboutToShow.connect(self._fill_menu)
+        self.more.setMenu(menu)
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(_SPACING)
+
+    def set_items(self, items: list[QWidget]) -> None:
+        """Replace all buttons and gaps by these new ones."""
+        for old in self.items:
+            old.hide()
+            self._row.removeWidget(old)
+            old.deleteLater()  # One may be handling a click right now.
+        spaces = [item for item in items if item.objectName() == "space"]
+        if not spaces:  # There must be something to drag the window by.
+            spaces = [space()]
+            items = [*items, *spaces]
+        self.items = items
+        self._row.removeWidget(self.more)
+        for item in items:
+            if item is spaces[-1]:
+                self._row.addWidget(self.more)
+            self._row.addWidget(item)
+        self._end = items.index(spaces[-1])
+        self._fit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        def width(item: QWidget) -> int:
+            return item.minimumWidth() + _SPACING
+
+        missing = sum(map(width, self.items)) - _SPACING - self.width()
+        hidden: list[QWidget] = []
+        for item in (*self.items[: self._end][::-1], *self.items[self._end + 1 :][::-1]):
+            if missing <= 0:
+                break
+            if not hidden:
+                missing += width(self.more)
+            hidden.append(item)
+            missing -= width(item)
+        for item in self.items:
+            item.setVisible(item not in hidden)
+        self.more.setVisible(bool(hidden))
+
+    def _fill_menu(self) -> None:
+        menu = self.more.menu()
+        menu.clear()
+        for item in self.items:
+            if not item.isHidden():
+                continue
+            if not isinstance(item, QToolButton):
+                menu.addSeparator()
+            elif action := item.defaultAction():
+                menu.addAction(action)
+            else:
+                menu.addAction(item.icon(), item.toolTip().splitlines()[0], item.click)
+
+
+def command_button(action: QAction, menu_requested) -> QToolButton:
+    """`menu_requested` gets the global position of a right click."""
+    button = _button_with_menu(menu_requested)
+    button.setDefaultAction(action)
+    return button
+
+
+def shell_button(icon: QIcon, tooltip: str, clicked, menu_requested) -> QToolButton:
+    """`menu_requested` gets the global position of a right click."""
+    button = _button_with_menu(menu_requested)
+    button.setIcon(icon)
+    button.setToolTip(tooltip)
+    button.clicked.connect(lambda: clicked())
+    return button
+
+
+def separator() -> QWidget:
+    line = QFrame()
+    line.setObjectName("separator")
+    line.setFixedSize(13, 18)  # Most of it is the margin from the style.
+    return line
+
+
+def space() -> QWidget:
+    """An empty part, which takes the room left and is to drag the window by."""
+    result = QWidget()
+    result.setObjectName("space")
+    result.setMinimumWidth(60)
+    result.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    return result
+
+
+def _button_with_menu(menu_requested) -> QToolButton:
+    button = _tool_button()
+    button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    button.customContextMenuRequested.connect(
+        lambda position: menu_requested(button.mapToGlobal(position))
+    )
+    return button
+
+
+def _tool_button() -> QToolButton:
+    button = QToolButton()
+    button.setProperty("role", "tool")
+    button.setFixedSize(32, 30)
+    button.setIconSize(QSize(16, 16))
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Keep typing in the terminal.
+    return button

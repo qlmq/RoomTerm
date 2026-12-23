@@ -12,7 +12,7 @@ from roomterm import elevation
 from roomterm.claude_sessions import ClaudeSession
 from roomterm.session_library import NAMED, WINDOW_CLOSED
 from roomterm.session_store import SavedPane, SavedWindow, load_session
-from common import OTHER, RIGHT, actions, pane
+from common import OTHER, RIGHT, actions, pane, toolbar_items
 from qt_wait import pause, wait_until
 
 
@@ -154,7 +154,7 @@ ALT = Qt.KeyboardModifier.AltModifier
 
 def click_shell(window, held=Qt.KeyboardModifier.NoModifier):
     """Click the button of the other shell. Returns the number of panes in each window."""
-    QTest.mouseClick(window.title_bar._shells.itemAt(1).widget(), Qt.MouseButton.LeftButton, held)
+    QTest.mouseClick(toolbar_items(window)["Other"], Qt.MouseButton.LeftButton, held)
     pause(20)
     return [len(w.terminals()) for w in window.manager.windows]
 
@@ -170,7 +170,7 @@ def test_opening_from_a_shell_button(start, requests):
     assert click_shell(window, SHIFT) == [3, 1]
     for dock in (tab, split, pane(window.manager.windows[1], 1)):
         assert dock.widget().profile is OTHER
-    assert "Ctrl+click" in window.title_bar._shells.itemAt(1).widget().toolTip()
+    assert "Ctrl+click" in toolbar_items(window)["Other"].toolTip()
     actions(window._create_shell_menu(OTHER))["Open as administrator"].trigger()
     assert requests == [elevation.Request(shell="Other")] * 2
     assert "Reopen window as administrator" in actions(window.title_bar._logo.menu())
@@ -184,7 +184,7 @@ def test_without_user_account_control_nothing_is_offered(start, monkeypatch):
     menu = actions(window.title_bar._logo.menu())
     assert "Reopen window as administrator" not in menu and "Sessions..." in menu
     assert "Open as administrator" not in actions(window._create_shell_menu(OTHER))
-    assert "Ctrl+click" not in window.title_bar._shells.itemAt(1).widget().toolTip()
+    assert "Ctrl+click" not in toolbar_items(window)["Other"].toolTip()
     assert click_shell(window, CTRL) == [2]
     assert click_shell(window, CTRL | SHIFT) == [2, 1]
 

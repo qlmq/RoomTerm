@@ -2,7 +2,7 @@
 
 import PySide6QtAds as ads
 from PySide6.QtCore import QPoint, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
 from roomterm.profiles import ProfileSet, ShellProfile
 from qt_wait import pause, wait_until
@@ -42,6 +42,15 @@ def focus(window, dock):
 def actions(menu):
     """What a menu offers."""
     return {action.text(): action for action in menu.actions() if action.isVisible()}
+
+
+def toolbar_items(window):
+    """The buttons by the name in their tooltip, and the gaps as in the settings."""
+    def name(item):
+        is_button = isinstance(item, QToolButton)
+        return item.toolTip().splitlines()[0].partition(" (")[0] if is_button else item.objectName()
+
+    return {name(item): item for item in window.title_bar.toolbar.items}
 
 
 def pixel(widget, x, y):

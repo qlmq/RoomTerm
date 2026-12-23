@@ -3,7 +3,6 @@
 import json
 
 import pytest
-from PySide6.QtCore import QModelIndex, Qt
 
 from roomterm import paths, settings, shells, theme
 from roomterm.profiles import ShellProfile, load_profiles
@@ -11,12 +10,6 @@ from roomterm.settings_dialog import SettingsDialog
 from roomterm.shell_integration import reporting_folder
 from common import BELOW, OTHER, RIGHT, SHELL, TAB, actions, focus, titles
 from qt_wait import wait_until
-
-
-def shell_buttons(window):
-    """Their names, as the tooltips begin with them."""
-    layout = window.title_bar._shells
-    return [layout.itemAt(i).widget().toolTip().splitlines()[0] for i in range(layout.count())]
 
 
 def test_detection_finds_windows_shells(monkeypatch):
@@ -37,10 +30,8 @@ def test_own_profiles_are_added_and_replace_found_ones():
         {"name": "Mine", "command": ["cmd.exe"]},
         {"name": "Command Prompt", "command": ["cmd.exe", "/k", "ver"]},
     ]}))  # fmt: skip
-    # Their order does not change the default.
-    settings.update({settings.SHELL_ORDER: ["Mine"]})
     profiles = load_profiles()
-    assert [profile.name for profile in profiles.profiles] == ["Mine", *names]
+    assert [profile.name for profile in profiles.profiles] == [*names, "Mine"]
     assert profiles.default.name == "PowerShell"
     assert profiles.find("Command Prompt").command[1] == "/k"
     for chosen, default in (("Mine", "Mine"), ("Removed", "PowerShell")):
@@ -81,36 +72,17 @@ def test_menu_of_a_button(window):
     menu["Open in new window"].trigger()
     new = window.manager.windows[-1]
     assert new is not window and [terminal.profile for terminal in new.terminals()] == [OTHER]
-    menu["Hide from the toolbar"].trigger()
-    assert shell_buttons(window) == ["Shell"]
-    assert settings.get(settings.HIDDEN_SHELLS, []) == ["Other"]
 
 
-def test_settings_page(window):
-    settings.update({
-        settings.HIDDEN_SHELLS: ["Other", "Uninstalled"], "future": 1,
-        settings.SHELL_ORDER: ["Uninstalled", "Shell"],
-    })  # fmt: skip
-    window.manager.apply_settings()
-    assert shell_buttons(window) == ["Shell"]
-
+def test_choosing_the_default_shell(window):
+    settings.update({"future": 1})
     dialog = SettingsDialog(window, window.manager.profiles)
-    page = dialog.pages[2]
-    first, second = page.toolbar.item(0), page.toolbar.item(1)
-    assert first.checkState() == Qt.CheckState.Checked
-    assert second.checkState() == Qt.CheckState.Unchecked
-    second.setCheckState(Qt.CheckState.Checked)
-    # What the list does when an item is dropped.
-    page.toolbar.model().moveRow(QModelIndex(), 0, QModelIndex(), 2)
-    page.default.setCurrentText("Other")
-    assert page.new_tab.currentData() is False
+    page = dialog.pages[0]
+    assert page.default_shell.currentText() == "Shell" and page.new_tab.currentData() is False
+    page.default_shell.setCurrentText("Other")
     page.new_tab.setCurrentIndex(1)
     dialog.accept()
     window.manager.apply_settings()
-
-    assert shell_buttons(window) == ["Other", "Shell"]
-    assert settings.get(settings.SHELL_ORDER, []) == ["Other", "Shell", "Uninstalled"]
-    assert settings.get(settings.HIDDEN_SHELLS, []) == ["Uninstalled"]
     assert settings.get(settings.NEW_TAB_USES_DEFAULT, False) is True
     assert settings.get("future", 0) == 1  # Other settings are kept.
     assert window.add_pane(TAB).widget().profile is OTHER

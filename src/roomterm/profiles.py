@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from roomterm import paths, settings
@@ -34,15 +34,6 @@ class ProfileSet:
         """The named profile, or the default if it no longer exists."""
         return next((p for p in self.profiles if p.name == name), self.default)
 
-    def in_chosen_order(self) -> ProfileSet:
-        """The same profiles in the order from the settings."""
-        order = settings.get(settings.SHELL_ORDER, [])
-
-        def position(profile: ShellProfile) -> int:
-            return order.index(profile.name) if profile.name in order else len(order)
-
-        return replace(self, profiles=sorted(self.profiles, key=position))
-
 
 def load_profiles() -> ProfileSet:
     """The shells found on this computer plus the user's own from data/profiles.json.
@@ -63,5 +54,4 @@ def load_profiles() -> ProfileSet:
     if not profiles:
         raise ValueError("no shells found")
     first = next(iter(profiles.values()))
-    found = ProfileSet(list(profiles.values()), profiles.get(default, first))
-    return found.in_chosen_order()
+    return ProfileSet(list(profiles.values()), profiles.get(default, first))

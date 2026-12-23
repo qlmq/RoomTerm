@@ -1,4 +1,4 @@
-"""The commands that can have a keyboard shortcut, and the keys chosen for them."""
+"""The commands for keyboard shortcuts and the toolbar, and the keys chosen for them."""
 
 from __future__ import annotations
 
@@ -29,8 +29,14 @@ def commands() -> list[Command]:
         Command("split_right", tr("Split right"), "Ctrl+Shift+D"),
         Command("split_down", tr("Split down"), "Ctrl+Shift+E"),
         Command("close_pane", tr("Close pane"), "Ctrl+Shift+W"),
+        Command("close_others", tr("Close other tabs")),
+        Command("close_group", tr("Close group")),
+        Command("close_other_groups", tr("Close other groups")),
         Command("reopen_pane", tr("Reopen closed tab")),
         Command("rename_tab", tr("Rename tab...")),
+        Command("move_tab", tr("Move tab to another window...")),
+        Command("detach_tab", tr("Detach tab")),
+        Command("detach_group", tr("Detach group")),
         Command("new_window", tr("New window")),
         Command("rename_window", tr("Rename window...")),
         Command("sessions", tr("Sessions...")),

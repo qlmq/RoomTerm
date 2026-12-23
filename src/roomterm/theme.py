@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -104,10 +105,10 @@ QToolTip {{
 #titleBar {{ background: {c.chrome}; }}
 #titleBar QToolButton {{ background: transparent; border: none; }}
 #titleBar QToolButton[role="tool"] {{ border-radius: 6px; }}
-#titleBar #logo::menu-indicator {{ image: none; }}
+#titleBar #logo::menu-indicator, #titleBar #more::menu-indicator {{ image: none; }}
 #titleBar QToolButton:hover, #titleBar QToolButton[hovered="true"] {{ background: {c.hover}; }}
 #titleBar QToolButton:pressed {{ background: {c.pressed}; }}
-#titleBar #separator {{ background: {c.border}; }}
+#titleBar #separator {{ background: {c.border}; margin: 0 6px; }}
 #titleBar #closeButton:hover {{ background: #c42b1c; }}
 #titleBar #closeButton:pressed {{ background: #a3261a; }}
 """
@@ -172,6 +173,7 @@ QMenu {{
     background: {c.popup}; color: {c.text}; border: 1px solid {c.border}; padding: 4px;
 }}
 QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 4px; }}
+QMenu::icon {{ padding-left: 8px; }}
 QMenu::item:selected {{ background: {c.hover}; }}
 QMenu::item:disabled {{ color: {c.muted}; }}
 QMenu::separator {{ height: 1px; background: {c.border}; margin: 4px 8px; }}
@@ -192,6 +194,10 @@ QDialog {{ background: {c.dialog}; }}
 #schemes::item:hover {{ background: {c.pressed}; }}
 #schemes::item:selected {{ background: {c.hover}; color: {c.text}; }}
 #schemes::item:disabled {{ background: transparent; color: {c.muted}; }}
+#buttons {{ background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0; }}
+#buttons::item {{ padding: 0 6px; color: {c.text}; }}
+#buttons::item:hover {{ background: {c.pressed}; }}
+#buttons::item:selected {{ background: {c.hover}; color: {c.text}; }}
 #sessions {{
     background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0;
     show-decoration-selected: 0;
@@ -263,7 +269,7 @@ def icon(name: str) -> QIcon:
     svg = (_ICONS / f"{name}.svg").read_text(encoding="utf-8")
     if name != "app" and not name.startswith("shell-"):
         svg = svg.replace("#d0d0d0", _colors.icon).replace("#4cc2ff", _colors.accent)
-    return _render(svg)
+    return QIcon(_render(svg))  # A copy: the docking library deletes those it is given.
 
 
 def logo() -> QIcon:
@@ -273,6 +279,7 @@ def logo() -> QIcon:
     return _render(svg.replace("#7d8790", _colors.muted))
 
 
+@cache
 def _render(svg: str) -> QIcon:
     renderer = QSvgRenderer(svg.encode())
     result = QIcon()
@@ -291,6 +298,7 @@ def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
     """Set colors and font. The docking area (`dock_style`) and icons already set need
     to be updated separately."""
     global _colors, _fonts
+    _render.cache_clear()  # Of the icons in other colors.
     scheme = appearance.color_scheme
     _colors = c = Colors.of(scheme)
     _fonts = _with_fallback(appearance.ui_font_family)

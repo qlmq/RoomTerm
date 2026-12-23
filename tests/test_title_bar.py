@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 
 from roomterm import native_frame as nf
-from common import TAB
+from common import TAB, toolbar_items
 from qt_wait import pause, wait_until
 
 user32 = ctypes.windll.user32
@@ -47,7 +47,7 @@ def test_hit_testing(window):
     assert hit_widget(window, bar.maximize_button) == nf.HTMAXBUTTON
     assert hit_widget(window, bar._close) == nf.HTCLIENT
     assert hit_widget(window, bar._logo) == nf.HTCLIENT
-    assert hit_widget(window, bar._tools.itemAt(0).widget()) == nf.HTCLIENT
+    assert hit_widget(window, toolbar_items(window)["Split right"]) == nf.HTCLIENT
 
 
 def test_maximize_button_toggles_within_the_screen(window):
@@ -62,7 +62,7 @@ def test_maximize_button_toggles_within_the_screen(window):
 
 
 def test_tool_button_opens_a_pane(window):
-    QTest.mouseClick(window.title_bar._tools.itemAt(1).widget(), Qt.MouseButton.LeftButton)
+    QTest.mouseClick(toolbar_items(window)["Split down"], Qt.MouseButton.LeftButton)
     assert len(window.terminals()) == 2
 
 

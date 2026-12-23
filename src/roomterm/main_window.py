@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 from functools import partial
 from itertools import count
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import PySide6QtAds as ads
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QMouseEvent
+from PySide6.QtGui import QAction, QCursor, QKeySequence, QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from roomterm import elevation, settings, theme
+from roomterm import elevation, settings, theme, toolbar
 from roomterm.appearance import Appearance
 from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
@@ -32,6 +33,7 @@ from roomterm.session_store import SavedPane, SavedWindow, describe, is_automati
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.shortcuts import commands
 from roomterm.terminal_widget import TerminalWidget
+from roomterm.title_bar import command_button, separator, shell_button, space
 
 if TYPE_CHECKING:
     from roomterm.window_manager import WindowManager
@@ -71,13 +73,19 @@ class MainWindow(CustomTitleBarWindow):
             "split_right": lambda: self.add_pane(ads.RightDockWidgetArea),
             "split_down": lambda: self.add_pane(ads.BottomDockWidgetArea),
             "close_pane": self.close_current_pane,
+            "close_others": self.close_other_tabs,
+            "close_group": partial(self._on_group, self._close_group),
+            "close_other_groups": partial(self._on_group, self._close_other_groups),
             "reopen_pane": lambda: self.reopen_pane(),
             "rename_tab": lambda: self.rename_pane(self.focused_pane()),
+            "move_tab": self._show_move_menu,
+            "detach_tab": self.detach_current_tab,
+            "detach_group": partial(self._on_group, ads.CDockAreaWidget.setFloating),
             "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
             "sessions": lambda: manager.show_sessions(self),
             "reopen_elevated": lambda: manager.reopen_elevated(self),
-            "settings": self.open_settings,
+            "settings": lambda: self.open_settings(),
             "restart": lambda: manager.quit(restart=True),
             "quit": lambda: manager.quit(),
         }
@@ -89,29 +97,20 @@ class MainWindow(CustomTitleBarWindow):
             action.triggered.connect(handlers[command.id])
             self.addAction(action)
             self._commands[command.id] = action
-        self._icon_actions = {
-            "split-right": self._commands["split_right"],
-            "split-down": self._commands["split_down"],
-            "shield": self._commands["reopen_elevated"],
-            "settings": self._commands["settings"],
-        }
-        self.title_bar.add_tool(self._commands["split_right"])
-        self.title_bar.add_tool(self._commands["split_down"])
-        self.title_bar.set_settings_action(self._commands["settings"])
         app_menu = QMenu(self)
-        app_menu.addAction(self._commands["rename_window"])
-        app_menu.addAction(self._commands["sessions"])
-        app_menu.addAction(self._commands["reopen_elevated"])
+        # The settings are also here because their button can be removed.
+        for command in ("rename_window", "sessions", "reopen_elevated", "settings"):
+            app_menu.addAction(self._commands[command])
         app_menu.addSeparator()
-        app_menu.addAction(self._commands["restart"])
-        app_menu.addAction(self._commands["quit"])
+        for command in ("restart", "quit"):
+            app_menu.addAction(self._commands[command])
         self._commands["reopen_elevated"].setVisible(not elevation.is_admin())
         if manager.is_elevated:
             self._commands["sessions"].setVisible(False)  # Nothing is saved.
             self.title_bar.show_shield()
         self.show_shortcuts(manager.shortcuts)
         self.title_bar.set_app_menu(app_menu)
-        self.update_shell_buttons()
+        self.show_toolbar()
         self.show_appearance(manager.appearance)
 
     def _on_floating_created(self, floating: ads.CFloatingDockContainer) -> None:
@@ -144,8 +143,8 @@ class MainWindow(CustomTitleBarWindow):
             tab.setActiveTab(tab.isActiveTab())  # Has it look at the library's flags.
             self._show_close_button(tab, tab.underMouse())
         self.title_bar.refresh_icons()
-        for name, action in self._icon_actions.items():
-            action.setIcon(theme.icon(name))
+        for command, action in self._commands.items():
+            action.setIcon(theme.icon(toolbar.icon_name(command)))
 
     def show_shortcuts(self, shortcuts: dict[str, QKeySequence]) -> None:
         for command, keys in shortcuts.items():
@@ -154,21 +153,28 @@ class MainWindow(CustomTitleBarWindow):
             text = action.text()
             action.setToolTip(text if keys.isEmpty() else f"{text} ({keys.toString()})")
 
-    def update_shell_buttons(self) -> None:
-        self.title_bar.clear_shells()
+    def show_toolbar(self) -> None:
+        """Take over the buttons from the manager."""
         hints = [tr("Alt+click: split right"), tr("Shift+click: new window")]
         if not elevation.is_admin():
             hints.append(tr("Ctrl+click: as administrator"))
-        hidden = settings.get(settings.HIDDEN_SHELLS, [])
-        for profile in self.manager.profiles.profiles:
-            if profile.name in hidden:
-                continue
-            self.title_bar.add_shell(
-                theme.shell_icon(profile),
-                "\n".join([profile.name, *hints]),
-                partial(self._on_shell_clicked, profile),
-                partial(self._show_shell_menu, profile),
-            )
+        shells = {profile.name: profile for profile in self.manager.profiles.profiles}
+        items: list[QWidget] = []
+        for button in self.manager.toolbar:
+            if button == toolbar.SEPARATOR:
+                items.append(separator())
+            elif button == toolbar.SPACE:
+                items.append(space())
+            elif profile := shells.get(toolbar.shell_of(button)):
+                items.append(shell_button(
+                    theme.shell_icon(profile),
+                    "\n".join([profile.name, *hints]),
+                    partial(self._on_shell_clicked, profile),
+                    partial(self._show_shell_menu, profile),
+                ))  # fmt: skip
+            elif (action := self._commands.get(button)) and action.isVisible():
+                items.append(command_button(action, partial(self._show_button_menu, button)))
+        self.title_bar.toolbar.set_items(items)
 
     def _on_shell_clicked(self, profile: ShellProfile) -> None:
         """The same modifier keys as in Windows Terminal."""
@@ -203,21 +209,37 @@ class MainWindow(CustomTitleBarWindow):
                 partial(self.manager.open_elevated, self, profile),
             )  # fmt: skip
         menu.addSeparator()
-        menu.addAction(tr("Hide from the toolbar"), partial(self._hide_shell, profile))
+        self._add_toolbar_actions(menu, toolbar.shell_button(profile.name))
         return menu
 
-    def _hide_shell(self, profile: ShellProfile) -> None:
-        hidden = settings.get(settings.HIDDEN_SHELLS, [])
+    def _show_button_menu(self, button: str, position: QPoint) -> None:
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._add_toolbar_actions(menu, button)
+        menu.popup(position)
+
+    def _add_toolbar_actions(self, menu: QMenu, button: str) -> None:
+        menu.addAction(tr("Hide from the toolbar"), partial(self._hide_button, button))
+        menu.addAction(
+            tr("Customize the toolbar..."), lambda: self.open_settings(on_toolbar=True)
+        )
+
+    def _hide_button(self, button: str) -> None:
+        left = [other for other in self.manager.toolbar if other != button]
         try:
-            settings.update({settings.HIDDEN_SHELLS: [*hidden, profile.name]})
+            settings.update(toolbar.to_settings(left, self.manager.profiles))
         except OSError as error:
             message = tr("The settings could not be saved:\n{error}").format(error=error)
             QMessageBox.warning(self, "RoomTerm", message)
-        self.manager.update_shell_buttons()
+            return
+        self.manager.show_toolbar(left)
 
-    def open_settings(self) -> None:
+    def open_settings(self, on_toolbar: bool = False) -> None:
         dialog = SettingsDialog(self, self.manager.profiles)
-        # Colors, tabs and the interface font are tried on the windows while choosing.
+        if on_toolbar:
+            dialog.show_toolbar_page()
+        # Tried on the windows while choosing, like the colors, tabs and interface font.
+        dialog.toolbar_chosen.connect(self.manager.show_toolbar)
         dialog.style_chosen.connect(self.manager.show_appearance)
         dialog.exec()
         dialog.deleteLater()
@@ -369,6 +391,10 @@ class MainWindow(CustomTitleBarWindow):
         if not isinstance(watched, ads.CDockWidgetTab):
             if click and self._on_bar_clicked(watched, event, click):
                 return True
+            is_bar = isinstance(watched, ads.CDockAreaTitleBar)
+            if is_bar and event.type() == QEvent.Type.ContextMenu:
+                self._create_bar_menu(watched.dockAreaWidget()).popup(event.globalPos())
+                return True
         elif click:
             self._on_tab_clicked(watched.dockWidget(), click)
             return True  # The library would detach the tab after a double click.
@@ -428,7 +454,18 @@ class MainWindow(CustomTitleBarWindow):
         menu.insertSeparator(first)
         return menu
 
-    def _create_move_menu(self, dock: ads.CDockWidget, parent: QMenu) -> QMenu:
+    def _create_bar_menu(self, group: ads.CDockAreaWidget) -> QMenu:
+        """Instead of the library's, which does not close other groups if their panes are
+        asked about first."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction(tr("Detach group"), group.setFloating)
+        menu.addAction(tr("Close group"), partial(self._close_group, group))
+        if group.dockContainer().dockAreaCount() > 1:
+            menu.addAction(tr("Close other groups"), partial(self._close_other_groups, group))
+        return menu
+
+    def _create_move_menu(self, dock: ads.CDockWidget, parent: QWidget) -> QMenu:
         """The windows to move the pane to, the one used last first."""
         menu = QMenu(tr("Move to another window"), parent)
         others = [window for window in reversed(self.manager.windows) if window is not self]
@@ -543,6 +580,42 @@ class MainWindow(CustomTitleBarWindow):
     def close_current_pane(self) -> None:
         if current := self.focused_pane():
             current.requestCloseDockWidget()
+
+    def close_other_tabs(self) -> None:
+        if current := self.focused_pane():
+            for dock in current.dockAreaWidget().dockWidgets():
+                if dock is not current:
+                    dock.requestCloseDockWidget()
+
+    def _on_group(self, act: Callable[[ads.CDockAreaWidget], None], *_) -> None:
+        """Do it with the tabs that the current pane is one of."""
+        if current := self.focused_pane():
+            act(current.dockAreaWidget())
+
+    @staticmethod
+    def _close_group(group: ads.CDockAreaWidget) -> None:
+        for dock in group.dockWidgets():
+            dock.requestCloseDockWidget()
+
+    @staticmethod
+    def _close_other_groups(group: ads.CDockAreaWidget) -> None:
+        """Those in the same window: a detached one is a window of its own."""
+        for dock in group.dockContainer().dockWidgets():
+            if dock.dockAreaWidget() is not group:
+                dock.requestCloseDockWidget()
+
+    def detach_current_tab(self) -> None:
+        current = self.focused_pane()
+        if current and not current.isFloating():
+            current.setFloating()
+
+    def _show_move_menu(self) -> None:
+        if current := self.focused_pane():
+            menu = self._create_move_menu(current, self)
+            menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            # At the button, or with the keyboard shortcut in the pane.
+            is_clicked = self.title_bar.underMouse()
+            menu.popup(QCursor.pos() if is_clicked else current.mapToGlobal(QPoint(8, 8)))
 
     def _on_focus_changed(self, _old, new) -> None:
         if new and new.dockManager() is self.dock_manager:

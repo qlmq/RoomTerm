@@ -75,7 +75,7 @@ To move a tab to another window, choose "Move to another window" from its contex
 
 ## Shells
 
-The title bar has a button for each shell found on your computer: PowerShell, PowerShell 7, Command Prompt, every WSL distribution, and Git Bash.
+The toolbar in the title bar has a button for each shell found on your computer: PowerShell, PowerShell 7, Command Prompt, every WSL distribution, and Git Bash.
 
 - Click: open in a new tab
 - Alt+click: open in a split to the right
@@ -83,7 +83,7 @@ The title bar has a button for each shell found on your computer: PowerShell, Po
 - Ctrl+click: open as administrator, in a new window
 - Right-click: choose how to open it, or hide it from the toolbar
 
-New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That, the default shell itself, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
+New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That and the default shell itself can be changed on the "General" page of the settings.
 
 Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd` and `env` are optional.
 
@@ -94,6 +94,16 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
   ]
 }
 ```
+
+## Toolbar
+
+Choose the buttons on the "Toolbar" page of the settings, which you also get to by right-clicking a button. Everything in the menus can be a button: besides the shells, for example "New tab", "Close pane", "Move tab to another window", "Sessions" and "Restart RoomTerm".
+
+- Drag the buttons to change their order, to add them from the list at the right, or to remove them by dragging them there. A double-click adds or removes a button too.
+- Separators and flexible spaces can be added as often as you like. What follows a flexible space moves to the right, like the settings button at first.
+- The windows show each change at once; Cancel goes back.
+
+Buttons for tabs and panes act on the current pane. In a window too narrow for all buttons, the rest are in the menu of an arrow button.
 
 ## Administrator windows
 
@@ -180,7 +190,8 @@ The main files in `src/roomterm/`:
 - `claude_sessions.py`: finds the Claude Code sessions running in the panes, to resume them at the next start
 - `shells.py`, `profiles.py`: finding and defining shells
 - `settings_dialog.py`, `settings.py`: the settings window, and saving the settings
-- `shortcuts.py`: the commands that can have a keyboard shortcut, and their keys
+- `shortcuts.py`: the commands for keyboard shortcuts and the toolbar, and their keys
+- `toolbar.py`: which buttons the toolbar has
 
 `vendor/` has `libghostty-vt`, the terminal library of [Ghostty](https://ghostty.org), as distributed for Windows (MIT; the version and source are in `versions.json`).
 

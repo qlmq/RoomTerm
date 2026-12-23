@@ -12,7 +12,7 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from roomterm import clicks, elevation, settings, shortcuts, theme
+from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions
 from roomterm.i18n import tr
@@ -58,6 +58,7 @@ class WindowManager(QObject):
         _configure_docking()
         self.shortcuts = shortcuts.load()
         self.clicks = clicks.load()
+        self.toolbar = toolbar.load(profiles)
         # The next pane's terminal, made in advance: that can take longer than starting
         # the shell. Not right away, to leave the computer to the pane just opened.
         self._spare: TerminalWidget | None = None
@@ -409,18 +410,18 @@ class WindowManager(QObject):
 
     def apply_settings(self) -> None:
         default = settings.get(settings.DEFAULT_SHELL, "")
-        profiles = replace(self.profiles, default=self.profiles.find(default))
-        self.profiles = profiles.in_chosen_order()
-        self.update_shell_buttons()
+        self.profiles = replace(self.profiles, default=self.profiles.find(default))
+        self.show_toolbar(toolbar.load(self.profiles))
         self.clicks = clicks.load()
         self.shortcuts = shortcuts.load()
         for window in self.windows:
             window.show_shortcuts(self.shortcuts)
         self.show_appearance(load_appearance())
 
-    def update_shell_buttons(self) -> None:
+    def show_toolbar(self, buttons: list[str]) -> None:
+        self.toolbar = buttons
         for window in self.windows:
-            window.update_shell_buttons()
+            window.show_toolbar()
 
 
 def _configure_docking() -> None:

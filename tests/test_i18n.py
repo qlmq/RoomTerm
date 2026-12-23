@@ -2,10 +2,12 @@ import json
 
 import pytest
 from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QToolButton
 
 from roomterm import i18n
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.translation_check import problems
+from common import toolbar_items
 
 
 @pytest.fixture(autouse=True)
@@ -15,8 +17,9 @@ def english_afterwards():
 
 
 def tool_tips(window):
-    tools = window.title_bar._tools
-    return [tools.itemAt(i).widget().toolTip() for i in range(tools.count())]
+    buttons = toolbar_items(window).values()
+    tips = [button.toolTip() for button in buttons if isinstance(button, QToolButton)]
+    return tips[2:]  # Without the shells.
 
 
 def test_translation_files_are_complete():

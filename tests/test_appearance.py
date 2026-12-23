@@ -143,7 +143,7 @@ def test_rows_of_the_settings_lists_do_not_overlap(window):
     dialog = SettingsDialog(window, window.manager.profiles)
     dialog.show()
     for index, view in (
-        (0, dialog.sidebar), (1, dialog.pages[1].schemes), (2, dialog.pages[2].toolbar),
+        (0, dialog.sidebar), (1, dialog.pages[1].schemes), (2, dialog.pages[2].others),
     ):  # fmt: skip
         dialog.sidebar.setCurrentRow(index)
         pause(20)
@@ -195,8 +195,10 @@ def test_choices_are_tried_on_the_window_until_canceled_and_then_kept(window):
         tried.append(shown_font(page.ui_font_family) == ("Georgia", 16))
         # There is room for the larger letters.
         for box in (page.ui_font_size, page.tab_font_size, page.tab_height):
-            text = box.lineEdit().fontMetrics().horizontalAdvance(box.text())
-            tried.append(text < box.lineEdit().width())
+            edit = box.lineEdit()
+            tried.append(wait_until(
+                lambda: edit.fontMetrics().horizontalAdvance(edit.text()) < edit.width(), 5
+            ))  # fmt: skip
         entries = [dialog.sidebar.item(row) for row in range(dialog.sidebar.count())]
         width = min(dialog.sidebar.visualItemRect(entry).width() for entry in entries)
         tried.append(width > dialog.sidebar.fontMetrics().horizontalAdvance("Appearance"))
