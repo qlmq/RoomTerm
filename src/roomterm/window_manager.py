@@ -66,7 +66,7 @@ class WindowManager(QObject):
         self._history_timer = QTimer(self, interval=HISTORY_MS)
         self._history_timer.timeout.connect(lambda: self._keep(REGULAR, self.states()))
         self._history_timer.start()
-        self._shown_scheme: str | None = None
+        self._shown_style: tuple | None = None
         self.show_appearance(load_appearance())
 
     def create_window(self) -> MainWindow:
@@ -340,9 +340,10 @@ class WindowManager(QObject):
             ads.CDockManager.setConfigFlag(flag, appearance.tabs.close_button != "never")
         if self._spare:
             self._spare.set_appearance(appearance)
-        if appearance.color_scheme != self._shown_scheme:
-            self._shown_scheme = appearance.color_scheme
-            theme.apply(QApplication.instance(), appearance.color_scheme)
+        style = appearance.color_scheme, appearance.ui_font_family, appearance.ui_font_size
+        if style != self._shown_style:
+            self._shown_style = style
+            theme.apply(QApplication.instance(), appearance)
         for window in self.windows:
             window.show_appearance(appearance)
 

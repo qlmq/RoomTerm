@@ -1,5 +1,5 @@
-"""Font, colors and cursor of the terminals, and the look of the tabs, as chosen in the
-settings.
+"""Font, colors and cursor of the terminals, and the look of the tabs and of the rest of
+the interface, as chosen in the settings.
 
 The color schemes are in color_schemes.json: background, text, selection and "window"
 colors as in each scheme's editor theme, and the 16 ANSI colors from its own terminal
@@ -27,12 +27,15 @@ ANTIALIASING = "antialiasing"
 COLOR_SCHEME = "color_scheme"
 CURSOR_STYLE = "cursor_style"
 CURSOR_BLINK = "cursor_blink"
-TAB_FONT_FAMILY = "tab_font_family"  # Empty for the default.
+UI_FONT_FAMILY = "ui_font_family"  # Empty for the default.
+UI_FONT_SIZE = "ui_font_size"  # In points.
+TAB_FONT_FAMILY = "tab_font_family"  # Empty for that of the interface.
 TAB_FONT_SIZE = "tab_font_size"  # In points.
 TAB_HEIGHT = "tab_height"  # In pixels.
 TAB_CLOSE_BUTTON = "tab_close_button"
 
 MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
+MAX_UI_FONT_SIZE = 16
 MAX_TAB_FONT_SIZE = 24
 MIN_TAB_HEIGHT, MAX_TAB_HEIGHT = 22, 60  # The close button needs 22.
 CLOSE_BUTTON_MODES = ("always", "hover", "never")
@@ -74,9 +77,10 @@ class Appearance:
     cursor_style: str = "block"
     cursor_blink: bool = True
     tabs: TabStyle = TabStyle()
+    ui_font_family: str = ""  # Of menus, dialogs and so on.
+    ui_font_size: int = 9
 
     def to_settings(self) -> dict[str, Any]:
-        """Without those of the tabs, which have their own."""
         return {
             FONT_FAMILY: self.font_family,
             FONT_SIZE: self.font_size,
@@ -84,6 +88,9 @@ class Appearance:
             COLOR_SCHEME: self.color_scheme,
             CURSOR_STYLE: self.cursor_style,
             CURSOR_BLINK: self.cursor_blink,
+            UI_FONT_FAMILY: self.ui_font_family,
+            UI_FONT_SIZE: self.ui_font_size,
+            **self.tabs.to_settings(),
         }
 
     @property
@@ -98,6 +105,7 @@ def load_appearance() -> Appearance:
     antialiasing = settings.get(ANTIALIASING, default.antialiasing)
     scheme = settings.get(COLOR_SCHEME, default.color_scheme)
     cursor = settings.get(CURSOR_STYLE, default.cursor_style)
+    ui_size = settings.get(UI_FONT_SIZE, default.ui_font_size)
     return Appearance(
         font_family=settings.get(FONT_FAMILY, "") or default.font_family,
         font_size=min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE),
@@ -108,6 +116,8 @@ def load_appearance() -> Appearance:
         cursor_style=cursor if cursor in CURSOR_STYLES else default.cursor_style,
         cursor_blink=settings.get(CURSOR_BLINK, default.cursor_blink),
         tabs=_load_tab_style(),
+        ui_font_family=settings.get(UI_FONT_FAMILY, default.ui_font_family),
+        ui_font_size=min(max(ui_size, MIN_FONT_SIZE), MAX_UI_FONT_SIZE),
     )
 
 

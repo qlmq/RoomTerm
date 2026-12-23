@@ -54,7 +54,7 @@ def main() -> int:
     # Without its own ID the taskbar shows the Python icon. Must match the ID in
     # tools/make_shortcut.ps1.
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RoomTerm")
-    theme.apply(app, load_appearance().color_scheme)
+    theme.apply(app, load_appearance())
     if problem := i18n.load(i18n.saved_language()):
         print(f"translation not loaded: {problem}", file=sys.stderr)
     try:

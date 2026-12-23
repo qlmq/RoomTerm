@@ -18,7 +18,7 @@ from roomterm.profiles import ShellProfile
 _ICONS = Path(__file__).with_name("icons")
 
 
-# Of everything but the terminals. The tabs fall back to them.
+# Of everything but the terminals, after the font chosen in the settings.
 _FONTS = ["Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI"]
 
 
@@ -79,6 +79,7 @@ def _translucent(color: str, alpha: float) -> str:
 
 
 _colors = Colors.of(Appearance().color_scheme)
+_fonts = _FONTS
 
 
 def colors() -> Colors:
@@ -113,10 +114,9 @@ QToolTip {{
 
 
 def dock_style(tabs: TabStyle) -> str:
-    """For the docking area, in the colors last applied."""
+    """For the docking area, in the colors and font last applied."""
     c = _colors
-    chosen = [tabs.font_family] if tabs.font_family else []
-    fonts = ", ".join(_quoted(name) for name in (*chosen, *_FONTS))
+    fonts = ", ".join(_quoted(name) for name in _with_fallback(tabs.font_family, *_fonts))
     height = tabs.height - 2  # Without the border.
     return f"""
 ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
@@ -158,6 +158,10 @@ ads--CDockOverlayCross {{
 """
 
 
+def _with_fallback(*names: str) -> list[str]:
+    return list(dict.fromkeys(name for name in (*names, *_FONTS) if name))
+
+
 def _quoted(name: str) -> str:
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -174,7 +178,7 @@ QMenu::separator {{ height: 1px; background: {c.border}; margin: 4px 8px; }}
 """
 
 
-def _dialog_style(c: Colors) -> str:
+def _dialog_style(c: Colors, font_size: int) -> str:
     return f"""
 QDialog {{ background: {c.dialog}; }}
 #sidebar {{
@@ -195,7 +199,7 @@ QDialog {{ background: {c.dialog}; }}
 #sessions::item {{ color: {c.text}; padding: 0 6px; }}
 #sessions::item:hover {{ background: {c.pressed}; }}
 #sessions::item:selected {{ background: {c.hover}; color: {c.text}; }}
-#heading {{ font-size: 15pt; font-weight: 600; }}
+#heading {{ font-size: {round(font_size * 5 / 3)}pt; font-weight: 600; }}
 #note {{ color: {c.muted}; }}
 """
 
@@ -282,10 +286,13 @@ def _render(svg: str) -> QIcon:
     return result
 
 
-def apply(app: QApplication, scheme: str = Appearance().color_scheme) -> None:
-    """Color everything but the docking area (`dock_style`) and icons already set."""
-    global _colors
+def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
+    """Set colors and font. The docking area (`dock_style`) and icons already set need
+    to be updated separately."""
+    global _colors, _fonts
+    scheme = appearance.color_scheme
     _colors = c = Colors.of(scheme)
+    _fonts = _with_fallback(appearance.ui_font_family)
     # Matching standard controls and native title bars, whatever the system setting.
     app.styleHints().setColorScheme(
         Qt.ColorScheme.Dark if is_dark(scheme) else Qt.ColorScheme.Light
@@ -307,10 +314,13 @@ def apply(app: QApplication, scheme: str = Appearance().color_scheme) -> None:
         palette.setColor(QPalette.ColorGroup.Disabled, each, QColor(c.muted))
     app.setPalette(palette)
     font = QFont(app.font())
-    font.setFamilies(_FONTS)
-    font.setPointSizeF(9)
+    font.setFamilies(_fonts)
+    font.setPointSizeF(appearance.ui_font_size)
     app.setFont(font)
-    app.setStyleSheet(_window_style(c) + _menu_style(c) + _dialog_style(c))
+    app.setStyleSheet(_window_style(c) + _menu_style(c) + _dialog_style(c, appearance.ui_font_size))
+    # Once more: the first style sheet gives menus and lists the fonts of Windows. Setting
+    # the font only here would not reach the widgets of an open dialog.
+    app.setFont(font)
     app.setWindowIcon(icon("app"))
     # Docking buttons made from now on; `refresh_dock_icons` updates the others.
     for kind, name in _DOCK_ICONS.values():

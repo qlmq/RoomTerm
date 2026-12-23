@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from ctypes import wintypes
-from dataclasses import replace
 from functools import partial
 from itertools import count
 from typing import TYPE_CHECKING
@@ -112,10 +111,10 @@ class MainWindow(CustomTitleBarWindow):
             )
 
     def show_appearance(self, appearance: Appearance) -> None:
-        """Take over the appearance, whose colors have been applied to the application."""
+        """Take over the appearance. `theme` has its colors and font already."""
         for terminal in self.terminals():
             terminal.set_appearance(appearance)
-        style = appearance.color_scheme, appearance.tabs
+        style = appearance.color_scheme, appearance.tabs, appearance.ui_font_family
         if style == self._shown_style:
             return
         self._shown_style = style
@@ -193,13 +192,8 @@ class MainWindow(CustomTitleBarWindow):
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self, self.manager.profiles)
-        # Try colors and tabs on the windows while choosing.
-        saved = self.manager.appearance
-        dialog.style_chosen.connect(
-            lambda chosen: self.manager.show_appearance(
-                replace(saved, color_scheme=chosen.color_scheme, tabs=chosen.tabs)
-            )
-        )
+        # Colors, tabs and the interface font are tried on the windows while choosing.
+        dialog.style_chosen.connect(self.manager.show_appearance)
         dialog.exec()
         dialog.deleteLater()
         self.manager.apply_settings()  # After Cancel, this goes back to the saved ones.

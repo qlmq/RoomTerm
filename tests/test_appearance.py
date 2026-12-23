@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 
 import PySide6QtAds as ads
 import pytest
@@ -67,16 +69,17 @@ def test_every_scheme_is_complete():
 def test_saved_values_are_checked():
     assert load_appearance() == Appearance()
     tabs = TabStyle("Georgia", 11, 40, "hover")
-    chosen = Appearance("Consolas", 15, "cleartype", "Nord", "bar", False, tabs)
-    settings.update(chosen.to_settings() | tabs.to_settings())
+    chosen = Appearance("Consolas", 15, "cleartype", "Nord", "bar", False, tabs, "Georgia", 12)
+    settings.update(chosen.to_settings())
     assert load_appearance() == chosen
     settings.update({
         "font_family": 3, "font_size": 900, "antialiasing": "rainbow", "color_scheme": "Gone",
         "cursor_style": "star", "cursor_blink": "no",
         "tab_font_family": 3, "tab_font_size": 900, "tab_height": 1,
-        "tab_close_button": "sometimes",
+        "tab_close_button": "sometimes", "ui_font_family": 3, "ui_font_size": 900,
     })  # fmt: skip
-    assert load_appearance() == Appearance(font_size=48, tabs=TabStyle("", 24, 22, "always"))
+    tabs = TabStyle("", 24, 22, "always")
+    assert load_appearance() == Appearance(font_size=48, tabs=tabs, ui_font_size=16)
 
 
 def test_font_list_has_no_duplicates_or_bitmap_fonts():
@@ -94,11 +97,11 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
 
     dialog = SettingsDialog(window, window.manager.profiles)
     dialog.show()
-    dialog.sidebar.setCurrentRow(1)
-    page = dialog.pages[1]
-    assert page.appearance() == Appearance()
+    dialog.sidebar.setCurrentRow(2)
+    look, page = dialog.pages[1:3]
+    assert dialog.appearance() == Appearance()
     assert wait_until(lambda: shown(page.preview) == default)
-    choose_scheme(page, "Solarized Light")
+    choose_scheme(look, "Solarized Light")
     page.font_size.setValue(15)
     page.antialiasing.setCurrentText("ClearType")
     page.cursor_style.setCurrentText("Underline")
@@ -106,6 +109,8 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
     changed = "#fdf6e3 15 underline False"
     assert wait_until(lambda: shown(page.preview) == changed)
     assert shown(terminal) == default
+    dialog.sidebar.setCurrentRow(1)
+    assert wait_until(lambda: shown(look.preview) == changed)
 
     dialog.accept()
     window.manager.apply_settings()
@@ -118,7 +123,7 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
 def test_missing_font_stays_chosen(window, settings_file):
     settings.update({"font_family": "Not Installed"})
     dialog = SettingsDialog(window, window.manager.profiles)
-    assert dialog.pages[1].font_family.currentText() == "Not Installed"
+    assert dialog.pages[2].font_family.currentText() == "Not Installed"
     dialog.accept()
     saved = json.loads(settings_file.read_text(encoding="utf-8"))
     assert saved["font_family"] == "Not Installed"
@@ -200,9 +205,9 @@ def test_tab_style_is_tried_until_canceled_and_then_kept(window):
 
     def choose(answer):
         dialog = QApplication.activeModalWidget()
-        page = dialog.pages[2]
-        page.font_family.setCurrentText("Georgia")
-        page.font_size.setValue(14)
+        page = dialog.pages[1]
+        page.tab_font_family.setCurrentText("Georgia")
+        page.tab_font_size.setValue(14)
         page.tab_height.setValue(44)
         page.close_button.setCurrentIndex(2)
         wait_until(lambda: tab.height() == 44)
@@ -224,6 +229,75 @@ def test_tab_style_is_tried_until_canceled_and_then_kept(window):
         assert not close_button_is_seen(dock)
     # Only the tabs change.
     assert QFontInfo(QApplication.font()).family() == default[0]
+
+
+def shown_font(widget):
+    widget.ensurePolished()
+    font = QFontInfo(widget.font())
+    return font.family(), round(font.pointSizeF())
+
+
+def test_interface_font_is_tried_until_canceled_and_then_kept(window):
+    terminal = window.add_pane(ads.CenterDockWidgetArea)
+    menu = window.title_bar._logo.menu()
+    default = shown_font(menu)
+    assert default[0].startswith("Segoe UI") and default[1] == 9
+    before = shown(terminal.widget())
+    seen = []
+
+    def choose(answer):
+        dialog = QApplication.activeModalWidget()
+        dialog.sidebar.setCurrentRow(1)
+        page = dialog.pages[1]
+        page.ui_font_family.setCurrentText("Georgia")
+        page.ui_font_size.setValue(16)
+        wait_until(lambda: shown_font(menu) == ("Georgia", 16))
+        pause(50)
+        seen.append((shown_font(menu), shown_font(page.ui_font_family), tab_font(terminal)))
+        for box in (page.ui_font_size, page.tab_font_size, page.tab_height):
+            text = box.lineEdit().fontMetrics().horizontalAdvance(box.text())
+            assert text < box.lineEdit().width()
+        titles = [dialog.sidebar.visualItemRect(dialog.sidebar.item(n)) for n in range(5)]
+        width = dialog.sidebar.fontMetrics().horizontalAdvance("Appearance")
+        assert min(title.width() for title in titles) > width
+        getattr(dialog, answer)()
+
+    QTimer.singleShot(300, lambda: choose("reject"))
+    window.open_settings()
+    # The tabs follow the family, but have a size of their own.
+    assert seen == [(("Georgia", 16), ("Georgia", 16), ("Georgia", 9))]
+    assert shown_font(menu) == default and tab_font(terminal) == default
+
+    QTimer.singleShot(300, lambda: choose("accept"))
+    window.open_settings()
+    assert shown_font(menu) == ("Georgia", 16) and tab_font(terminal) == ("Georgia", 9)
+    assert shown(terminal.widget()) == before
+
+    settings.update({"tab_font_family": "Consolas"})
+    window.manager.apply_settings()
+    assert tab_font(terminal) == ("Consolas", 9)
+    settings.update({"ui_font_family": "Not Installed"})
+    window.manager.apply_settings()
+    assert shown_font(menu) == (default[0], 16)
+    dialog = SettingsDialog(window, window.manager.profiles)
+    assert dialog.appearance().ui_font_family == "Not Installed"
+
+
+FONTS_AT_START = """
+from PySide6.QtWidgets import QApplication
+from roomterm import theme
+from roomterm.appearance import Appearance
+app = QApplication([])
+theme.apply(app, Appearance(ui_font_family="Georgia", ui_font_size=13))
+for name in ("QMenu", "QAbstractItemView", "QMessageBox", "QTipLabel", "QLabel"):
+    print(app.font(name).family(), app.font(name).pointSize())
+"""
+
+
+def test_interface_font_is_used_by_all_widgets_from_the_start():
+    # In a process of its own: only the first style sheet of an application matters.
+    done = subprocess.run([sys.executable, "-c", FONTS_AT_START], capture_output=True, text=True)
+    assert done.stdout.splitlines() == ["Georgia 13"] * 5
 
 
 def close_button_is_seen(dock):
