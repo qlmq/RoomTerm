@@ -182,6 +182,9 @@ class MainWindow(CustomTitleBarWindow):
             (tr("Split down"), ads.BottomDockWidgetArea),
         ):
             menu.addAction(text, partial(self.add_pane, area, profile))
+        menu.addAction(
+            tr("Open in new window"), partial(self.manager.open_window, profile)
+        )
         if not elevation.is_admin():
             menu.addAction(
                 theme.icon("shield"), tr("Open as administrator"),

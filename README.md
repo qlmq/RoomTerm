@@ -77,7 +77,7 @@ The title bar has a button for each shell found on your computer: PowerShell, Po
 
 - Click: open in a new tab
 - Alt+click: open in a split to the right
-- Right-click: choose how to open it, also as administrator, or hide it from the toolbar
+- Right-click: choose how to open it, also in a new window or as administrator, or hide it from the toolbar
 
 New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That, the default shell itself, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
 
