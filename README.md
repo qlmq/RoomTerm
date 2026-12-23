@@ -37,7 +37,7 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
 
-All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
+All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, reopening a window as administrator, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
 
 Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
 
@@ -72,7 +72,7 @@ The title bar has a button for each shell found on your computer: PowerShell, Po
 
 - Click: open in a new tab
 - Alt+click: open in a split to the right
-- Right-click: choose how to open it, or hide it from the toolbar
+- Right-click: choose how to open it, also as administrator, or hide it from the toolbar
 
 The split buttons use the same shell as the current pane. The default shell, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
 
@@ -85,6 +85,17 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
   ]
 }
 ```
+
+## Administrator windows
+
+Shells with administrator rights get windows of their own, with a shield in the title bar and "Administrator:" in the title. All tabs and panes of such a window have these rights.
+
+- "Open as administrator" in the context menu of a shell button opens that shell in a new window.
+- "Reopen window as administrator" in the menu of the icon at the top left closes the window and opens it again with the same layout, shells, folders and Claude Code conversations. The shells are started anew. If you decline in the confirmation of Windows, the window stays as it is. Claude Code, and every command it runs, has administrator rights then.
+
+Rights cannot be mixed within a window: any program could then control the administrator's shell through a window that has no such rights.
+
+Administrator windows are not saved, and so not restored at the next start. A window you reopened as administrator is kept in the session manager under "Saved automatically". Its layout also comes back at the next start if it was the last window, but without resuming Claude Code. Restarting and quitting apply to the windows opened together: administrator windows are separate from the others, and from each other. They use the same settings; changes show in the others when they are started again.
 
 ## Font and colors
 
@@ -143,6 +154,7 @@ The main files in `src/roomterm/`:
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
 - `single_instance.py`: has a second start open a window in the RoomTerm already running
+- `elevation.py`: starts RoomTerm as administrator, for windows with these rights
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
 - `appearance.py`, `color_schemes.json`: font, colors, cursor and tabs
 - `theme.py`, `icons/`: colors, styles and icons outside the terminal

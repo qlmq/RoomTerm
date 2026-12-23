@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from ctypes import wintypes
 from dataclasses import replace
 from functools import partial
 from itertools import count
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from roomterm import settings, theme
+from roomterm import elevation, settings, theme
 from roomterm.appearance import Appearance
 from roomterm.claude_sessions import ClaudeSession
 from roomterm.i18n import tr
@@ -40,6 +41,7 @@ class MainWindow(CustomTitleBarWindow):
         super().__init__()
         self.manager = manager
         self._closing = False
+        self.is_handed_over = False  # To a window of the administrator.
         self._last_focused = ""
         self.session: str | None = None  # The named session it belongs to.
         self.slot = 0
@@ -59,9 +61,10 @@ class MainWindow(CustomTitleBarWindow):
             "split_down": lambda: self.add_pane(ads.BottomDockWidgetArea),
             "close_pane": self.close_current_pane,
             "rename_tab": lambda: self.rename_pane(self.focused_pane()),
-            "new_window": manager.open_window,
+            "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
             "sessions": lambda: manager.show_sessions(self),
+            "reopen_elevated": lambda: manager.reopen_elevated(self),
             "settings": self.open_settings,
             "restart": lambda: manager.quit(restart=True),
             "quit": lambda: manager.quit(),
@@ -77,6 +80,7 @@ class MainWindow(CustomTitleBarWindow):
         self._icon_actions = {
             "split-right": self._commands["split_right"],
             "split-down": self._commands["split_down"],
+            "shield": self._commands["reopen_elevated"],
             "settings": self._commands["settings"],
         }
         self.title_bar.add_tool(self._commands["split_right"])
@@ -85,9 +89,14 @@ class MainWindow(CustomTitleBarWindow):
         app_menu = QMenu(self)
         app_menu.addAction(self._commands["rename_window"])
         app_menu.addAction(self._commands["sessions"])
+        app_menu.addAction(self._commands["reopen_elevated"])
         app_menu.addSeparator()
         app_menu.addAction(self._commands["restart"])
         app_menu.addAction(self._commands["quit"])
+        self._commands["reopen_elevated"].setVisible(not elevation.is_admin())
+        if manager.is_elevated:
+            self._commands["sessions"].setVisible(False)  # Nothing is saved.
+            self.title_bar.show_shield()
         self.show_shortcuts(manager.shortcuts)
         self.title_bar.set_app_menu(app_menu)
         self.update_shell_buttons()
@@ -96,6 +105,11 @@ class MainWindow(CustomTitleBarWindow):
     def _on_floating_created(self, floating: ads.CFloatingDockContainer) -> None:
         set_caption_color(int(floating.winId()), theme.colors().chrome)
         floating.addActions(self.actions())  # The shortcuts.
+        if self.manager.is_elevated:
+            # The library sets the title to that of the tab, now and later.
+            floating.windowTitleChanged.connect(
+                lambda title: floating.setWindowTitle(_elevated_title(title))
+            )
 
     def show_appearance(self, appearance: Appearance) -> None:
         """Take over the appearance, whose colors have been applied to the application."""
@@ -159,6 +173,11 @@ class MainWindow(CustomTitleBarWindow):
             (tr("Split down"), ads.BottomDockWidgetArea),
         ):
             menu.addAction(text, partial(self.add_pane, area, profile))
+        if not elevation.is_admin():
+            menu.addAction(
+                theme.icon("shield"), tr("Open as administrator"),
+                partial(self.manager.open_elevated, self, profile),
+            )  # fmt: skip
         menu.addSeparator()
         menu.addAction(tr("Hide from the toolbar"), partial(self._hide_shell, profile))
         return menu
@@ -308,8 +327,13 @@ class MainWindow(CustomTitleBarWindow):
 
     def _update_title(self) -> None:
         """The title is what the taskbar shows."""
-        name = self.name or self._session_name
-        self.setWindowTitle(f"{name} - RoomTerm" if name else "RoomTerm")
+        name = self.shown_name
+        title = f"{name} - RoomTerm" if name else "RoomTerm"
+        self.setWindowTitle(_elevated_title(title) if self.manager.is_elevated else title)
+
+    @property
+    def shown_name(self) -> str:
+        return self.name or self._session_name
 
     def restore(self, saved: SavedWindow) -> None:
         """Reopen the saved panes, each with a new shell."""
@@ -367,6 +391,13 @@ class MainWindow(CustomTitleBarWindow):
             if isinstance(terminal := new.widget(), TerminalWidget):
                 terminal.focus_terminal()
 
+    def nativeEvent(self, event_type, message):
+        kind = wintypes.MSG.from_address(int(message)).message
+        if kind == elevation.TAKE_OVER_MESSAGE:
+            QTimer.singleShot(0, self, lambda: self.manager.hand_over(self))
+            return True, 0
+        return super().nativeEvent(event_type, message)
+
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self.manager.window_activated(self)
@@ -382,3 +413,9 @@ class MainWindow(CustomTitleBarWindow):
         # Also closes floating windows, which would keep the app running.
         self.dock_manager.deleteLater()
         super().closeEvent(event)
+
+
+def _elevated_title(title: str) -> str:
+    mark = tr("Administrator: {title}")
+    is_marked = title.startswith(mark.format(title=""))
+    return title if is_marked else mark.format(title=title)

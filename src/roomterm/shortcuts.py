@@ -33,6 +33,7 @@ def commands() -> list[Command]:
         Command("new_window", tr("New window")),
         Command("rename_window", tr("Rename window...")),
         Command("sessions", tr("Sessions...")),
+        Command("reopen_elevated", tr("Reopen window as administrator")),
         Command("settings", tr("Settings"), "Ctrl+,"),
         # Without a default, since pressing them by mistake ends every shell.
         Command("restart", tr("Restart RoomTerm")),

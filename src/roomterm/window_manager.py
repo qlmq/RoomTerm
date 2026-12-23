@@ -11,12 +11,12 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from roomterm import settings, shortcuts, theme
+from roomterm import elevation, settings, shortcuts, theme
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions
 from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
-from roomterm.profiles import ProfileSet
+from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.session_library import EXIT, NAMED, REGULAR, WINDOW_CLOSED, KeptSession, SessionLibrary
 from roomterm.session_store import SavedWindow, load_session, save_session
 from roomterm.terminal_widget import TerminalWidget
@@ -32,13 +32,22 @@ CLOSED_TOGETHER_S = 3
 class WindowManager(QObject):
     last_window_closed = Signal()
 
-    def __init__(self, profiles: ProfileSet, session_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        profiles: ProfileSet,
+        session_path: Path | None = None,
+        is_elevated: bool = False,
+    ) -> None:
         """`session_path` is where the windows are kept; None disables saving. The
-        session manager's sessions are in the folder `sessions` next to it."""
+        session manager's sessions are in the folder `sessions` next to it.
+        `is_elevated` marks the windows as those of the administrator."""
         super().__init__()
         self.profiles = profiles
+        self.is_elevated = is_elevated
         self.windows: list[MainWindow] = []  # The one used last comes last.
-        self.restart_requested = False  # Read by main() once the app has quit.
+        # Read by main() once the app has quit.
+        self.restart_requested = False
+        self.last_states: list[SavedWindow] = []
         self._session_path = session_path
         self.library = SessionLibrary(session_path.with_name("sessions")) if session_path else None
         self._saved: list[SavedWindow] | None = None
@@ -66,15 +75,48 @@ class WindowManager(QObject):
         self.windows.append(window)
         return window
 
-    def open_window(self) -> None:
+    def open_window(self, profile: ShellProfile | None = None) -> None:
         """Show a new window with a pane, in front of all others."""
         if dialog := QApplication.activeModalWidget():
             dialog.activateWindow()  # It would block the new window too.
             return
         window = self.create_window()
-        window.add_pane(ads.CenterDockWidgetArea)
+        window.add_pane(ads.CenterDockWidgetArea, profile)
         window.show()
         self.bring_to_front(window)
+
+    def open_elevated(self, window: MainWindow, profile: ShellProfile) -> None:
+        """Open the shell as administrator, in a new window."""
+        self._start_elevated(window, elevation.Request(shell=profile.name))
+
+    def reopen_elevated(self, window: MainWindow) -> None:
+        """Replace the window by one of the administrator with the same panes. It stays
+        until that asks for it (`hand_over`), or if the user declines."""
+        question = tr("Claude Code is still working in: {panes}\n"
+                      "Reopening interrupts it. Reopen anyway?")  # fmt: skip
+        if not self._may_interrupt_claude([window], question):
+            return
+        state, = self._states([window])
+        state = replace(state, session=None, slot=0, name=window.shown_name)
+        self._start_elevated(
+            window, elevation.Request(windows=[state], replaces=int(window.winId()))
+        )
+
+    @staticmethod
+    def _start_elevated(window: MainWindow, request: elevation.Request) -> None:
+        try:
+            elevation.start(request, int(window.winId()))
+        except OSError as error:
+            message = tr("RoomTerm could not be started as administrator:\n{error}")
+            QMessageBox.warning(window, "RoomTerm", message.format(error=error))
+
+    def hand_over(self, window: MainWindow) -> None:
+        """Close the window: the elevated process is ready to open its panes."""
+        if QApplication.activeModalWidget():
+            return  # Its process gives up then.
+        elevation.allow_foreground()
+        window.is_handed_over = True
+        window.close()
 
     @staticmethod
     def bring_to_front(window: MainWindow) -> None:
@@ -85,11 +127,13 @@ class WindowManager(QObject):
 
     def restore(self) -> bool:
         """Reopen the saved windows, with new shells. False if none are saved."""
-        saved = load_session(self._session_path) if self._session_path else []
-        for state in saved:
+        self.reopen(load_session(self._session_path) if self._session_path else [])
+        return bool(self.windows)
+
+    def reopen(self, states: list[SavedWindow]) -> None:
+        for state in states:
             if state.panes:
                 self._reopen(state)
-        return bool(self.windows)
 
     def _reopen(self, state: SavedWindow) -> MainWindow:
         window = self.create_window()
@@ -159,13 +203,19 @@ class WindowManager(QObject):
             ]
             state, = self._states([window])
             self._update_named([state])
+            is_last = self.windows == [window]
+            if window.is_handed_over or not is_last:
+                self._keep(WINDOW_CLOSED, [state])
+            if window.is_handed_over:
+                # Its conversations go on elsewhere: the next start must not run them too.
+                panes = [replace(pane, command=None) for pane in state.panes]
+                state = replace(state, panes=panes)
             self._just_closed.append((now, state))
-            if self.windows == [window]:
+            if is_last:
                 together = [state for _, state in self._just_closed]
                 self._save(together)
-                self._keep(EXIT, together)
-            else:
-                self._keep(WINDOW_CLOSED, [state])
+                if not window.is_handed_over:
+                    self._keep(EXIT, together)
         self.windows.remove(window)
         if self.windows:
             window.deleteLater()
@@ -181,22 +231,16 @@ class WindowManager(QObject):
 
     def quit(self, restart: bool = False) -> None:
         """Close all windows, to be reopened by the next start, or right away."""
-        if busy := [dock.windowTitle() for _, dock in self.panes_with_busy_claude()]:
-            message = (
-                tr("Claude Code is still working in: {panes}\n"
-                   "Restarting interrupts it. Restart anyway?")
-                if restart else
-                tr("Claude Code is still working in: {panes}\n"
-                   "Quitting interrupts it. Quit anyway?")
-            )  # fmt: skip
-            buttons = QMessageBox.StandardButton
-            answer = QMessageBox.question(
-                self.windows[-1], "RoomTerm", message.format(panes=", ".join(busy)),
-                buttons.Yes | buttons.No, buttons.No,
-            )  # fmt: skip
-            if answer != buttons.Yes:
-                return
-        states = self.states()
+        question = (
+            tr("Claude Code is still working in: {panes}\n"
+               "Restarting interrupts it. Restart anyway?")
+            if restart else
+            tr("Claude Code is still working in: {panes}\n"
+               "Quitting interrupts it. Quit anyway?")
+        )  # fmt: skip
+        if not self._may_interrupt_claude(self.windows, question):
+            return
+        self.last_states = states = self.states()
         self._save(states)
         self._update_named(states)
         if not restart:  # That reopens the same windows right away.
@@ -205,6 +249,22 @@ class WindowManager(QObject):
         self.restart_requested = restart
         for window in list(self.windows):
             window.close()
+
+    def _may_interrupt_claude(self, windows: list[MainWindow], question: str) -> bool:
+        """Ask the user if Claude Code is working in one of the windows."""
+        busy = [
+            dock.windowTitle()
+            for window, dock in self.panes_with_busy_claude()
+            if window in windows
+        ]
+        if not busy:
+            return True
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            windows[-1], "RoomTerm", question.format(panes=", ".join(busy)),
+            buttons.Yes | buttons.No, buttons.No,
+        )  # fmt: skip
+        return answer == buttons.Yes
 
     def autosave(self) -> None:
         """Save if anything changed, in case RoomTerm does not get to close normally."""

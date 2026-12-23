@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+from roomterm import elevation
 from roomterm.paths import DATA_DIR, SESSION_FILE
 from roomterm.single_instance import SingleInstance
 
@@ -28,8 +29,13 @@ def configure_qt() -> None:
 def main() -> int:
     # For a restart: Qt's setup changes the variables, and would again each time.
     environment = os.environ.copy()
-    instance = SingleInstance(DATA_DIR)
-    if not instance.claim():
+    request = elevation.from_arguments(sys.argv[1:])
+    is_elevated = elevation.is_elevated() or (
+        # As the built-in administrator, whose programs all have the rights.
+        elevation.is_admin() and request != elevation.Request()
+    )
+    instance = None if is_elevated else SingleInstance(DATA_DIR)
+    if instance and not instance.claim():
         return 0
     sys.setswitchinterval(_SWITCH_INTERVAL_S)
     configure_qt()
@@ -57,15 +63,27 @@ def main() -> int:
         QMessageBox.critical(None, "RoomTerm", tr("The profiles could not be loaded:\n{error}").format(error=error))
         return 1
 
-    manager = WindowManager(profiles, SESSION_FILE)
-    if not manager.restore():
+    manager = WindowManager(profiles, None if is_elevated else SESSION_FILE, is_elevated)
+    if is_elevated:
+        if request.replaces and not elevation.take_over(request.replaces):
+            return 0
+        manager.reopen(request.windows)
+        if manager.windows:
+            manager.bring_to_front(manager.windows[-1])
+        else:  # None requested, or only one without panes.
+            manager.open_window(profiles.find(request.shell))
+    elif not manager.restore():
         window = manager.create_window()
         window.add_pane(ads.CenterDockWidgetArea)
         window.add_pane(ads.RightDockWidgetArea)
         window.show()
-    manager.last_window_closed.connect(instance.release)
-    instance.listen(manager.open_window)
+    if instance:
+        manager.last_window_closed.connect(instance.release)
+        instance.listen(manager.open_window)
     exit_code = app.exec()
     if manager.restart_requested:
-        subprocess.Popen([sys.executable, "-m", "roomterm"], env=environment)
+        # It keeps the administrator rights, but has no file with the windows then.
+        again = elevation.Request(windows=manager.last_states if is_elevated else [])
+        arguments = elevation.to_arguments(again)
+        subprocess.Popen([sys.executable, "-m", "roomterm", *arguments], env=environment)
     return exit_code

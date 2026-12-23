@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QToolButton, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
 
 from roomterm import theme
 from roomterm.i18n import tr
@@ -24,6 +24,10 @@ class TitleBar(QWidget):
         self._logo.setObjectName("logo")
         self._logo.setIconSize(QSize(18, 18))
         self._logo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._shield = QLabel()  # Not a button: the window can be dragged by it.
+        self._shield.setContentsMargins(4, 0, 6, 0)
+        self._shield.setToolTip(tr("The shells in this window have administrator rights"))
+        self._shield.hide()
         self._shells = QHBoxLayout()
         self._tools = QHBoxLayout()
         for group in (self._shells, self._tools):
@@ -41,6 +45,7 @@ class TitleBar(QWidget):
         layout.setContentsMargins(5, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._logo)
+        layout.addWidget(self._shield)
         layout.addSpacing(3)
         layout.addLayout(self._shells)
         layout.addSpacing(6)
@@ -60,9 +65,14 @@ class TitleBar(QWidget):
     def refresh_icons(self) -> None:
         """Take the bar's own icons from the theme again after it changed."""
         self._logo.setIcon(theme.logo())
+        self._shield.setPixmap(theme.icon("shield").pixmap(16))
         self._minimize.setIcon(theme.icon("minimize"))
         self._close.setIcon(theme.icon("close"))
         self.update_maximize_icon()
+
+    def show_shield(self) -> None:
+        """Mark the window as one of the administrator."""
+        self._shield.show()
 
     def set_app_menu(self, menu: QMenu) -> None:
         """Set the menu that a click on the logo opens."""
