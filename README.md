@@ -184,7 +184,7 @@ The main files in `src/roomterm/`:
 uv run pytest
 ```
 
-The tests open real windows and shells.
+The tests open real windows and shells, but on a hidden desktop of Windows, so you can keep working meanwhile. Add `--visible` to see the windows.
 
 ## License
 

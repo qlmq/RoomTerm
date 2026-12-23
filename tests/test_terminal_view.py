@@ -5,7 +5,6 @@ from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSettings, Qt, QU
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
-    QGuiApplication,
     QInputMethodEvent,
     QMouseEvent,
     QWheelEvent,
@@ -38,15 +37,6 @@ def view():
     yield view
     view.close()
     view.deleteLater()
-
-
-@pytest.fixture
-def clipboard():
-    """The clipboard is the user's: put back what was in it."""
-    clipboard = QGuiApplication.clipboard()
-    before = clipboard.text()
-    yield clipboard
-    clipboard.setText(before)
 
 
 def cell(view, column, row, part=0.5):

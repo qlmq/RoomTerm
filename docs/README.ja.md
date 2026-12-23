@@ -185,6 +185,8 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 uv run pytest
 ```
 
+テストは本物のウィンドウとシェルを開きますが、Windows の見えないデスクトップで動くので、実行中もほかの作業ができます。ウィンドウを見たいときは `--visible` を付けます。
+
 ## ライセンス
 
 [MIT License](../LICENSE) です。
