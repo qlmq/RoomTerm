@@ -1,18 +1,14 @@
 """The session manager: named sessions, automatic ones, and its window."""
 
-import PySide6QtAds as ads
 import pytest
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from roomterm import session_library
-from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.session_dialog import SessionDialog
 from roomterm.session_library import EXIT, NAMED, REGULAR, WINDOW_CLOSED, SessionLibrary
 from roomterm.session_store import SavedPane, SavedWindow
-from roomterm.window_manager import WindowManager
-from qt_wait import pause, wait_until
-
-SHELL = ShellProfile("Shell", ["cmd.exe"])
+from common import RIGHT
+from qt_wait import wait_until
 
 
 def window_with(title, **pane):
@@ -64,23 +60,12 @@ def test_unusable_file_is_set_aside(library, tmp_path):
 
 
 @pytest.fixture
-def start(tmp_path):
-    managers = []
-
-    def start_(restore=False):
-        manager = WindowManager(ProfileSet([SHELL], SHELL), tmp_path / "session.json")
-        managers.append(manager)
-        if restore:
-            assert manager.restore()
-        else:
-            manager.open_window()
-        pause(200)
-        return manager
-
-    yield start_
-    for manager in managers:
-        manager.quit()
-    pause(300)
+def manager(start):
+    """With one window."""
+    manager = start()
+    manager.open_window()
+    assert wait_until(manager.windows[0].focused_pane)
+    return manager
 
 
 def named(manager):
@@ -91,39 +76,34 @@ def kinds(manager):
     return sorted(s.kind for s in manager.library.sessions())
 
 
-def test_named_window_is_updated_across_restarts(start):
-    manager = start()
+def test_named_window_is_updated_across_restarts(manager, start):
     window = manager.windows[0]
     manager.name_window(window, "Work")
     assert window.windowTitle() == "Work - RoomTerm"
-    window.add_pane(ads.RightDockWidgetArea)
+    window.add_pane(RIGHT)
     manager.autosave()
     assert len(named(manager)[0].windows[0].panes) == 2
     manager.quit(restart=True)
     assert kinds(manager) == [NAMED]
-    pause(300)
 
     manager = start(restore=True)
     window = manager.windows[0]
     assert window.windowTitle() == "Work - RoomTerm"
-    window.add_pane(ads.RightDockWidgetArea)
+    window.add_pane(RIGHT)
     window.close()
     assert len(named(manager)) == 1 and len(named(manager)[0].windows[0].panes) == 3
 
 
-def test_window_without_panes_does_not_empty_its_session(start):
-    manager = start()
+def test_window_without_panes_does_not_empty_its_session(manager):
     window = manager.windows[0]
     manager.name_window(window, "Work")
     window.close_current_pane()
-    pause(200)
-    assert not window.terminals()
+    assert wait_until(lambda: not window.terminals())
     window.close()
     assert len(named(manager)[0].windows[0].panes) == 1
 
 
-def test_opening_a_named_session_twice_shows_its_window(start):
-    manager = start()
+def test_opening_a_named_session_twice_shows_its_window(manager):
     manager.name_window(manager.windows[0], "Work")
     manager.open_window()
     session, first = named(manager)[0], manager.windows[0]
@@ -135,8 +115,7 @@ def test_opening_a_named_session_twice_shows_its_window(start):
     assert manager.windows[-1].session == session.id
 
 
-def test_history_is_kept_and_opens_as_new_windows(start):
-    manager = start()
+def test_history_is_kept_and_opens_as_new_windows(manager):
     manager.name_window(manager.windows[0], "Work")
     manager.open_window()
     manager.windows[0].close()
@@ -150,8 +129,7 @@ def test_history_is_kept_and_opens_as_new_windows(start):
     assert kinds(manager) == [EXIT, NAMED, REGULAR, WINDOW_CLOSED]
 
 
-def test_running_conversation_is_not_opened_again(start, tmp_path, monkeypatch):
-    manager = start()
+def test_running_conversation_is_not_opened_again(manager, tmp_path, monkeypatch):
     folder = str(tmp_path)
     command = "claude --resume 1"
     monkeypatch.setattr("roomterm.pty_session.PtySession.write", lambda *_: None)
@@ -181,8 +159,7 @@ def answer(monkeypatch, name):
     monkeypatch.setattr(QInputDialog, "getText", lambda *_, **__: (name, True))
 
 
-def test_dialog(start, monkeypatch):
-    manager = start()
+def test_dialog(manager, monkeypatch):
     manager.open_window()
     first, second = manager.windows
     manager.library.add(EXIT, [window_with("Shell (2)", cwd=r"C:\Dev\Project", command="claude")])

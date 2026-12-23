@@ -1,8 +1,9 @@
 import pytest
-from PySide6.QtCore import QMimeData
+from PySide6.QtCore import QEvent, QMimeData
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
+from common import PROFILES
 from hidden_desktop import hide_windows
 from roomterm.app import configure_qt
 
@@ -24,6 +25,15 @@ def app():
 
     theme.apply(app)
     yield app
+
+
+@pytest.fixture(autouse=True)
+def no_leftovers(app):
+    """Widgets that stay would slow down the later tests: each new style is for all."""
+    yield
+    for widget in app.topLevelWidgets():
+        widget.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
@@ -58,3 +68,45 @@ def clipboard(monkeypatch):
     clipboard = Clipboard()
     monkeypatch.setattr(QGuiApplication, "clipboard", lambda: clipboard)
     return clipboard
+
+
+@pytest.fixture(autouse=True)
+def no_messages(monkeypatch):
+    """Nobody would see a message and answer it: fail at once unless a test expects it."""
+    for name in ("critical", "information", "question", "warning"):
+        def unexpected(_parent, _title, text, *_, name=name):
+            pytest.fail(f"unexpected {name}: {text}")
+
+        monkeypatch.setattr(QMessageBox, name, unexpected)
+
+
+@pytest.fixture
+def start(tmp_path):
+    """Starts RoomTerm, as often as a test needs it, with the windows saved in one place.
+    Returns the window manager."""
+    from roomterm.window_manager import WindowManager
+
+    managers = []
+
+    def start_(profiles=PROFILES, restore=False, is_elevated=False):
+        path = None if is_elevated else tmp_path / "session.json"
+        manager = WindowManager(profiles, path, is_elevated)
+        managers.append(manager)
+        if restore:
+            assert manager.restore()
+        return manager
+
+    yield start_
+    for manager in managers:
+        manager.is_windows_ending = True  # Nothing is asked.
+        for window in list(manager.windows):
+            window.close()
+
+
+@pytest.fixture
+def window(start):
+    """A window without panes."""
+    window = start().create_window()
+    window.resize(1000, 600)
+    window.show()
+    return window

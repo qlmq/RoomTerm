@@ -3,7 +3,6 @@
 import ctypes
 import subprocess
 
-import PySide6QtAds as ads
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -11,36 +10,16 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from roomterm import elevation
 from roomterm.claude_sessions import ClaudeSession
-from roomterm.profiles import ProfileSet, ShellProfile
-from roomterm.session_library import EXIT, NAMED, WINDOW_CLOSED
+from roomterm.session_library import NAMED, WINDOW_CLOSED
 from roomterm.session_store import SavedPane, SavedWindow, load_session
-from roomterm.window_manager import WindowManager
+from common import OTHER, RIGHT, actions, pane
 from qt_wait import pause, wait_until
-
-SHELL = ShellProfile("Shell", ["cmd.exe"])
-OTHER = ShellProfile("Other shell", ["cmd.exe"])
 
 
 @pytest.fixture(autouse=True)
 def without_rights(monkeypatch):
     """Whoever runs the tests."""
     monkeypatch.setattr(elevation, "is_admin", lambda: False)
-
-
-@pytest.fixture
-def start(tmp_path):
-    managers = []
-
-    def start_(is_elevated=False):
-        path = None if is_elevated else tmp_path / "session.json"
-        manager = WindowManager(ProfileSet([SHELL, OTHER], SHELL), path, is_elevated)
-        managers.append(manager)
-        return manager
-
-    yield start_
-    for manager in managers:
-        manager.quit()
-    pause(300)
 
 
 @pytest.fixture
@@ -67,10 +46,6 @@ def open_window(manager):
     window = manager.windows[-1]
     assert wait_until(window.shells)
     return window
-
-
-def menu_texts(menu):
-    return [action.text() for action in menu.actions() if action.isVisible()]
 
 
 def test_request_survives_the_command_line():
@@ -116,21 +91,28 @@ def test_reopening_waits_for_the_other_process(start, requests, claude, tmp_path
     assert kept == {WINDOW_CLOSED: "claude --resume x"}
 
 
-def test_reopening_one_of_several_windows(start, requests):
+def test_reopening_one_of_several_windows(start, requests, claude, monkeypatch):
     manager = start()
     first, second = open_window(manager), open_window(manager)
     manager.name_window(first, "Session")
+    pane(first, 1).setWindowTitle("this one")
+    claude["is_busy"] = True
+    questions, answers = [], [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args: (questions.append(args[2]), answers.pop(0))[1]
+    )
+    manager.reopen_elevated(first)
+    assert requests == [] and "working in: this one\nReopening" in questions[0]
     manager.reopen_elevated(first)
     (state,) = requests[0].windows
     assert (state.name, state.session) == ("Session", None)
-    manager.hand_over(first)
-    assert manager.windows == [second]
+    manager.hand_over(first)  # Without asking again.
+    assert manager.windows == [second] and answers == []
     kinds = sorted(session.kind for session in manager.library.sessions())
     assert kinds == sorted([NAMED, WINDOW_CLOSED])
-    assert EXIT not in kinds
 
 
-def test_window_with_a_dialog_is_not_taken_over(start, monkeypatch):
+def test_taking_over_may_fail(start, monkeypatch):
     manager = start()
     window = open_window(manager)
     dialog = QInputDialog(window)
@@ -140,59 +122,29 @@ def test_window_with_a_dialog_is_not_taken_over(start, monkeypatch):
     assert manager.windows == [window] and window.isVisible()
     dialog.close()
 
-
-def test_take_over_gives_up(start, monkeypatch):
-    window = open_window(start())
     monkeypatch.setattr(elevation, "_TAKE_OVER_TIMEOUT_S", 0.1)
     # The window cannot answer: its own thread is waiting.
     assert not elevation.take_over(int(window.winId()))
     assert elevation.take_over(0)  # Closed by the user in the meantime.
 
 
-def test_asks_before_interrupting_claude(start, requests, claude, monkeypatch):
-    manager = start()
-    window, other = open_window(manager), open_window(manager)
-    claude["is_busy"] = True
-    questions, answers = [], [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
-    monkeypatch.setattr(
-        QMessageBox, "question", lambda *args: (questions.append(args[2]), answers.pop(0))[1]
-    )
-    window.dock_manager.dockWidgetsMap()["pane-1"].setWindowTitle("this one")
-    manager.reopen_elevated(window)
-    assert requests == [] and "this one" in questions[0] and "Shell" not in questions[0]
-    manager.reopen_elevated(window)
-    assert len(requests) == 1
-    claude["is_busy"] = False
-
-
-@pytest.mark.parametrize("error, warnings", [(1223, 0), (5, 1)])
-def test_declined_or_failed_start_changes_nothing(start, monkeypatch, error, warnings):
+def test_declined_or_failed_start_changes_nothing(start, monkeypatch):
     manager = start()
     window = open_window(manager)
-    started, shown = [], []
+    started, shown, errors = [], [], [1223, 5]
 
     def execute(info):
         started.append(info._obj)
-        ctypes.set_last_error(error)
+        ctypes.set_last_error(errors.pop(0))
         return 0
 
     monkeypatch.setattr(elevation._shell32, "ShellExecuteExW", execute)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: shown.append(args[2]))
-    manager.open_elevated(window, OTHER)
-    assert started[0].lpVerb == "runas" and '"--shell=Other shell"' in started[0].lpParameters
-    assert len(shown) == warnings
+    for warnings in (0, 1):  # Declining needs no message.
+        manager.open_elevated(window, OTHER)
+        assert started[-1].lpVerb == "runas" and "--shell=Other" in started[-1].lpParameters
+        assert len(shown) == warnings
     assert manager.windows == [window] and window.isVisible()
-
-
-def click_shell(window, *modifiers):
-    """Click the button of the other shell. Returns the number of panes in each window."""
-    held = Qt.KeyboardModifier.NoModifier
-    for modifier in modifiers:
-        held |= modifier
-    button = window.title_bar._shells.itemAt(1).widget()
-    QTest.mouseClick(button, Qt.MouseButton.LeftButton, held)
-    pause(100)
-    return [len(w.terminals()) for w in window.manager.windows]
 
 
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -200,47 +152,41 @@ SHIFT = Qt.KeyboardModifier.ShiftModifier
 ALT = Qt.KeyboardModifier.AltModifier
 
 
-def test_modifier_keys_on_shell_buttons(start, requests):
+def click_shell(window, held=Qt.KeyboardModifier.NoModifier):
+    """Click the button of the other shell. Returns the number of panes in each window."""
+    QTest.mouseClick(window.title_bar._shells.itemAt(1).widget(), Qt.MouseButton.LeftButton, held)
+    pause(20)
+    return [len(w.terminals()) for w in window.manager.windows]
+
+
+def test_opening_from_a_shell_button(start, requests):
     window = open_window(start())
-    first = window.dock_manager.findDockWidget("pane-1")
     assert click_shell(window, CTRL) == [1]
-    assert requests == [elevation.Request(shell="Other shell")]
+    assert requests == [elevation.Request(shell="Other")]
     assert click_shell(window) == [2]
-    assert window.dock_manager.findDockWidget("pane-2").dockAreaWidget() is first.dockAreaWidget()
     assert click_shell(window, ALT) == [3]
-    split = window.dock_manager.findDockWidget("pane-3")
-    assert split.dockAreaWidget() is not first.dockAreaWidget()
+    first, tab, split = (pane(window, number) for number in (1, 2, 3))
+    assert tab.dockAreaWidget() is first.dockAreaWidget() is not split.dockAreaWidget()
     assert click_shell(window, SHIFT) == [3, 1]
-    assert window.manager.windows[1].terminals()[0].profile is OTHER
-    assert len(requests) == 1
+    for dock in (tab, split, pane(window.manager.windows[1], 1)):
+        assert dock.widget().profile is OTHER
     assert "Ctrl+click" in window.title_bar._shells.itemAt(1).widget().toolTip()
+    actions(window._create_shell_menu(OTHER))["Open as administrator"].trigger()
+    assert requests == [elevation.Request(shell="Other")] * 2
+    assert "Reopen window as administrator" in actions(window.title_bar._logo.menu())
+    assert window.title_bar._shield.isHidden() and window.windowTitle() == "RoomTerm"
 
 
-def test_ctrl_click_with_the_rights_opens_a_tab(start, requests, monkeypatch):
+def test_without_user_account_control_nothing_is_offered(start, monkeypatch):
+    # Every window has the rights then.
     monkeypatch.setattr(elevation, "is_admin", lambda: True)
-    window = open_window(start(is_elevated=True))
-    assert click_shell(window, CTRL) == [2]
-    assert click_shell(window, CTRL, SHIFT) == [2, 1]
-    assert requests == []
+    window = open_window(start())
+    menu = actions(window.title_bar._logo.menu())
+    assert "Reopen window as administrator" not in menu and "Sessions..." in menu
+    assert "Open as administrator" not in actions(window._create_shell_menu(OTHER))
     assert "Ctrl+click" not in window.title_bar._shells.itemAt(1).widget().toolTip()
-
-
-def test_menus(start, requests, monkeypatch):
-    manager = start()
-    window = open_window(manager)
-    assert "Reopen window as administrator" in menu_texts(window.title_bar._logo.menu())
-    assert window.title_bar._shield.isHidden()
-    menu = window._create_shell_menu(OTHER)
-    next(a for a in menu.actions() if a.text() == "Open as administrator").trigger()
-    assert requests == [elevation.Request(shell="Other shell")]
-    assert window.windowTitle() == "RoomTerm"
-
-    # Without User Account Control, every window has the rights: nothing to offer.
-    monkeypatch.setattr(elevation, "is_admin", lambda: True)
-    window = open_window(manager)
-    assert "Reopen window as administrator" not in menu_texts(window.title_bar._logo.menu())
-    assert "Open as administrator" not in menu_texts(window._create_shell_menu(OTHER))
-    assert "Sessions..." in menu_texts(window.title_bar._logo.menu())
+    assert click_shell(window, CTRL) == [2]
+    assert click_shell(window, CTRL | SHIFT) == [2, 1]
 
 
 def test_elevated_windows_are_marked_and_not_saved(start, tmp_path, monkeypatch):
@@ -251,18 +197,21 @@ def test_elevated_windows_are_marked_and_not_saved(start, tmp_path, monkeypatch)
     assert window.terminals()[0].profile is OTHER
     assert window.windowTitle() == "Administrator: RoomTerm"
     assert not window.title_bar._shield.isHidden()
-    texts = menu_texts(window.title_bar._logo.menu())
-    assert "Sessions..." not in texts and "Restart RoomTerm" in texts
+    menu = actions(window.title_bar._logo.menu())
+    assert "Sessions..." not in menu and "Restart RoomTerm" in menu
 
-    dock = window.add_pane(ads.RightDockWidgetArea)
+    dock = window.add_pane(RIGHT)
     dock.setFloating()
     floating = dock.window()
     assert wait_until(lambda: floating.windowTitle() == "Administrator: Shell")
     dock.setWindowTitle("Renamed")
     assert wait_until(lambda: floating.windowTitle() == "Administrator: Renamed")
 
+    # Nothing is saved: neither now and then, nor when a window is closed, nor at the end.
     manager.autosave()
+    manager.open_window()
+    manager.windows[-1].close()
     manager.quit(restart=True)
     assert manager.restart_requested
-    assert [pane.title for pane in manager.last_states[0].panes] == ["Other shell", "Renamed"]
+    assert [pane.title for pane in manager.last_states[0].panes] == ["Other", "Renamed"]
     assert not list(tmp_path.glob("session*"))

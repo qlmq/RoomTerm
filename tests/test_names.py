@@ -1,32 +1,22 @@
-"""Renaming tabs, and getting the names back."""
+"""Naming tabs and windows, and getting the names back."""
 
-import PySide6QtAds as ads
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMenu
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel
 
-from roomterm.profiles import ProfileSet, ShellProfile
-from roomterm.session_dialog import _summary
+from roomterm.session_dialog import SessionDialog, _summary
 from roomterm.session_store import SavedPane, SavedWindow
-from roomterm.window_manager import WindowManager
-from qt_wait import pause, wait_until
-
-SHELL = ShellProfile("Shell", ["cmd.exe"])
-PROFILES = ProfileSet([SHELL], SHELL)
+from common import TAB, actions, focus, pane
+from qt_wait import pause
 
 
 @pytest.fixture
-def window(tmp_path):
-    window = WindowManager(PROFILES, tmp_path / "session.json").create_window()
+def window(window):
     for _ in range(2):
-        window.add_pane(ads.CenterDockWidgetArea)
-    window.show()
-    pause(200)
-    yield window
-    window.manager.quit()
-    pause(300)
+        window.add_pane(TAB)
+    return window
 
 
 @pytest.fixture
@@ -43,15 +33,11 @@ def answers(monkeypatch):
     return answers, offered
 
 
-def pane(window, number):
-    return window.dock_manager.dockWidgetsMap()[f"pane-{number}"]
-
-
 def double_click(dock):
     QTest.mouseDClick(dock.tabWidget().findChild(QLabel), Qt.MouseButton.LeftButton)
 
 
-def test_double_click_renames(window, answers):
+def test_double_click_renames_a_tab(window, answers):
     entered, offered = answers
     first, second = pane(window, 1), pane(window, 2)
     entered += [" サーバー ", None, "", "Shell"]
@@ -67,26 +53,19 @@ def test_double_click_renames(window, answers):
     assert offered == ["Shell", "サーバー", "Shell (2)", "サーバー"]
 
 
-def test_context_menu_renames(window, answers):
-    answers[0].append("Logs")
-    dock = pane(window, 1)
-    tab = dock.tabWidget()
-    position = QPoint(5, 5)
+def test_other_ways_to_rename_a_tab(window, answers):
+    answers[0].extend(["Logs", "Focused"])
+    tab, position = pane(window, 1).tabWidget(), QPoint(5, 5)
     event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, position, tab.mapToGlobal(position))
     QApplication.sendEvent(tab, event)
     menu = QApplication.activePopupWidget()
-    assert isinstance(menu, QMenu)
-    texts = [action.text() for action in menu.actions()]
+    texts = list(actions(menu))
     assert texts[0] == "Rename tab..." and {"Detach", "Close"} <= set(texts)
     menu.actions()[0].trigger()
     menu.close()
-    assert dock.windowTitle() == "Logs"
+    assert pane(window, 1).windowTitle() == "Logs"
 
-
-def test_command_renames_the_focused_pane(window, answers):
-    answers[0].append("Focused")
-    window._activate_pane(pane(window, 2))
-    assert wait_until(lambda: window.focused_pane() is pane(window, 2))
+    focus(window, pane(window, 2))
     window._commands["rename_tab"].trigger()
     assert pane(window, 2).windowTitle() == "Focused"
 
@@ -96,7 +75,7 @@ def test_pane_closed_while_naming_it(window, monkeypatch):
 
     def get_text(*_, **__):
         dock.closeDockWidget()
-        pause(200)
+        pause(50)
         return "Late", True
 
     monkeypatch.setattr(QInputDialog, "getText", get_text)
@@ -104,24 +83,51 @@ def test_pane_closed_while_naming_it(window, monkeypatch):
     assert len(window.terminals()) == 1
 
 
-def test_names_come_back(window, answers, tmp_path):
-    answers[0].append("サーバー")
-    double_click(pane(window, 1))
-    manager = window.manager
-    manager.name_window(window, "Work")
-    session = manager.library.sessions()[0]
-    manager.quit()
-    pause(300)
+def test_name_of_a_window_is_its_title(window, answers):
+    entered, offered = answers
+    manager, rename = window.manager, window._commands["rename_window"]
+    assert rename in window.title_bar._logo.menu().actions()
 
-    manager = WindowManager(PROFILES, tmp_path / "session.json")
-    assert manager.restore()
-    assert pane(manager.windows[0], 1).windowTitle() == "サーバー"
+    def title_after(answer):
+        entered.append(answer)
+        rename.trigger()
+        return window.windowTitle()
+
+    assert title_after(" サーバー ") == "サーバー - RoomTerm"
+    assert title_after(None) == "サーバー - RoomTerm"  # Cancelled.
+    assert title_after("") == "RoomTerm"
+    assert offered == ["", "サーバー", "サーバー"]
+
+    # It goes before that of the session.
+    manager.name_window(window, "Work")
+    assert window.windowTitle() == "Work - RoomTerm"
+    assert title_after("Server") == "Server - RoomTerm" and offered[-1] == ""
+    manager.rename_session(window.session, "Play")
+    assert window.windowTitle() == "Server - RoomTerm"
+    assert title_after("") == "Play - RoomTerm"
+
+
+def test_names_come_back(window, start):
+    manager = window.manager
     manager.open_window()
-    manager.windows[0].close()
-    manager.open_session(session)
-    assert pane(manager.windows[-1], 1).windowTitle() == "サーバー"
+    for each, name in zip(manager.windows, ("One", "Two")):
+        each.name = name
+        pane(each, 1).setWindowTitle(f"サーバー {name}")
     manager.quit()
-    pause(300)
+
+    manager = start(restore=True)
+    assert [w.windowTitle() for w in manager.windows] == ["One - RoomTerm", "Two - RoomTerm"]
+    dialog = SessionDialog(manager.windows[-1], manager)
+    sections = [dialog.tree.topLevelItem(n) for n in range(dialog.tree.topLevelItemCount())]
+    opened, _, automatic = ([s.child(n).text(0) for n in range(s.childCount())] for s in sections)
+    assert set(opened) == {"One", "Two"} and automatic == ["One, Two"]
+    dialog.search.setText("two")
+    assert dialog.current().name == "Two"
+    dialog.reject()
+    (session,) = manager.library.sessions()
+    manager.open_session(session)
+    names = [(w.name, pane(w, 1).windowTitle()) for w in manager.windows]
+    assert names == [("One", "サーバー One"), ("Two", "サーバー Two")] * 2
 
 
 def test_session_is_described_by_chosen_names():

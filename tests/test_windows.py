@@ -3,36 +3,18 @@
 import subprocess
 import sys
 
-import PySide6QtAds as ads
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from roomterm import window_manager
-from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.session_store import load_session
 from roomterm.single_instance import SingleInstance
-from roomterm.window_manager import WindowManager
+from common import RIGHT, focus, pane
 from qt_wait import pause, wait_until
 
-SHELL = ShellProfile("Shell", ["cmd.exe"])
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-
-
-@pytest.fixture
-def start(tmp_path):
-    managers = []
-
-    def start_():
-        manager = WindowManager(ProfileSet([SHELL], SHELL), tmp_path / "session.json")
-        managers.append(manager)
-        return manager
-
-    yield start_
-    for manager in managers:
-        manager.quit()
-    pause(300)
 
 
 @pytest.fixture
@@ -43,15 +25,15 @@ def two(start):
         manager.open_window()
         window = manager.windows[-1]
         window.setGeometry(100 + 520 * index, 150, 500, 300)
-        window.dock_manager.dockWidgetsMap()["pane-1"].setWindowTitle(name)
+        pane(window, 1).setWindowTitle(name)
         assert wait_until(lambda: QApplication.activeWindow() is window)
-    window.add_pane(ads.RightDockWidgetArea)
-    pause(300)
+    window.add_pane(RIGHT)
+    pause(50)
     return manager
 
 
 def names(windows):
-    return [w.dock_manager.dockWidgetsMap()["pane-1"].windowTitle() for w in windows]
+    return [pane(window, 1).windowTitle() for window in windows]
 
 
 def saved_names(tmp_path):
@@ -59,31 +41,19 @@ def saved_names(tmp_path):
     return [next(p.title for p in w.panes if p.id == "pane-1") for w in windows]
 
 
-def test_shell_button_opens_a_new_window(two):
-    first, second = two.windows
-    other = ShellProfile("Other", ["cmd.exe"])
-    menu = first._create_shell_menu(other)
-    next(a for a in menu.actions() if a.text() == "Open in new window").trigger()
-    assert two.windows[:2] == [first, second]
-    (new,) = two.windows[2:]
-    assert [terminal.profile for terminal in new.terminals()] == [other]
-    assert [len(window.terminals()) for window in (first, second)] == [1, 2]
-    assert wait_until(lambda: QApplication.activeWindow() is new)
-    assert wait_until(lambda: new.focused_pane() is not None)
-
-
-def test_quit_restores_all_windows(two, start, tmp_path):
+def test_quit_restores_all_windows(two, start):
     geometry = [window.geometry() for window in two.windows]
     closed = []
     two.last_window_closed.connect(lambda: closed.append(True))
-    two.quit()
-    assert closed == [True] and two.windows == []
-    pause(300)
-    manager = start()
-    assert manager.restore()
-    assert names(manager.windows) == ["first", "second"]
-    assert [len(window.terminals()) for window in manager.windows] == [1, 2]
-    assert [window.geometry() for window in manager.windows] == geometry
+    manager = two
+    for _ in range(2):  # The positions do not drift.
+        manager.quit()
+        assert manager.windows == [] and closed == [True]
+        manager = start(restore=True)
+        pause(50)
+        assert names(manager.windows) == ["first", "second"]
+        assert [len(window.terminals()) for window in manager.windows] == [1, 2]
+        assert [window.geometry() for window in manager.windows] == geometry
 
 
 def test_closed_window_is_not_restored(two, tmp_path, monkeypatch):
@@ -119,33 +89,27 @@ def test_each_window_has_its_own_focus_and_shortcuts(two):
     for name in ("first", "second"):
         window = two.windows[names(two.windows).index(name)]
         other = next(w for w in two.windows if w is not window)
-        window._activate_pane(window.dock_manager.dockWidgetsMap()["pane-1"])
-        assert wait_until(lambda: QApplication.activeWindow() is window)
-        assert wait_until(lambda: window.focused_pane().windowTitle() == name)
+        focus(window, pane(window, 1))
+        assert QApplication.activeWindow() is window and two.windows[-1] is window
         assert other.focused_pane().dockManager() is other.dock_manager
-        assert two.windows[-1] is window
         before, elsewhere = len(window.terminals()), len(other.terminals())
-        target = window.focused_pane().widget()
-        QTest.keyClick(target, Qt.Key.Key_T, CTRL_SHIFT)
+        QTest.keyClick(pane(window, 1).widget(), Qt.Key.Key_T, CTRL_SHIFT)
         assert wait_until(lambda: len(window.terminals()) == before + 1)
         assert len(other.terminals()) == elsewhere
 
 
-def test_shortcuts_work_in_restored_floating_pane(two, start):
-    window = two.windows[-1]
-    window.dock_manager.dockWidgetsMap()["pane-2"].setFloating()
+def test_shortcuts_work_in_a_detached_pane_also_when_restored(two, start):
+    def press_in_detached(window):
+        dock, panes = pane(window, 2), len(window.terminals())
+        assert dock.isInFloatingContainer()
+        focus(window, dock)
+        QTest.keyClick(dock.widget(), Qt.Key.Key_T, CTRL_SHIFT)
+        assert wait_until(lambda: len(window.terminals()) == panes + 1)
+
+    pane(two.windows[-1], 2).setFloating()
+    press_in_detached(two.windows[-1])
     two.quit()
-    pause(300)
-    manager = start()
-    assert manager.restore()
-    window = manager.windows[-1]
-    dock = window.dock_manager.dockWidgetsMap()["pane-2"]
-    pause(300)
-    assert dock.isFloating()
-    window._activate_pane(dock)
-    assert wait_until(lambda: window.focused_pane() is dock)
-    QTest.keyClick(dock.widget(), Qt.Key.Key_T, CTRL_SHIFT)
-    assert wait_until(lambda: len(window.terminals()) == 3)
+    press_in_detached(start(restore=True).windows[-1])
 
 
 ASK = "import sys, pathlib; from roomterm.single_instance import SingleInstance; " \

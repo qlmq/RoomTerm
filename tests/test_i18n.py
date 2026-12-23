@@ -4,12 +4,8 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 
 from roomterm import i18n
-from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.translation_check import problems
-from roomterm.window_manager import WindowManager
-
-SHELL = ShellProfile("Shell", ["cmd.exe"])
 
 
 @pytest.fixture(autouse=True)
@@ -34,22 +30,16 @@ def test_english_is_the_default():
     assert list(i18n.languages())[0] == "en"
 
 
-def test_japanese_covers_app_and_docking_library():
-    window = WindowManager(ProfileSet([SHELL], SHELL)).create_window()
-    assert tool_tips(window)[0] == "Split right (Ctrl+Shift+D)"
-    window.close()
-
+def test_japanese_covers_app_and_docking_library(start):
+    assert tool_tips(start().create_window())[0] == "Split right (Ctrl+Shift+D)"
     assert i18n.load("ja") is None
-    window = WindowManager(ProfileSet([SHELL], SHELL)).create_window()
-    assert tool_tips(window)[0] == "右に分割 (Ctrl+Shift+D)"
-    window.close()
+    assert tool_tips(start().create_window())[0] == "右に分割 (Ctrl+Shift+D)"
     assert QCoreApplication.translate("ads::CDockWidgetTab", "Detach") == "切り離す"
     assert QCoreApplication.translate("Other", "Detach") == "Detach"
     assert i18n.tr("not translated") == "not translated"
 
 
-def test_choosing_a_language_saves_it(settings_file):
-    window = WindowManager(ProfileSet([SHELL], SHELL)).create_window()
+def test_choosing_a_language_saves_it(window, settings_file):
     dialog = SettingsDialog(window, window.manager.profiles)
     language = dialog.pages[0].language
     assert language.currentText() == "English"
@@ -57,7 +47,6 @@ def test_choosing_a_language_saves_it(settings_file):
     dialog.reject()
     assert i18n.saved_language() == "en"
     dialog.accept()
-    window.close()
     assert json.loads(settings_file.read_text(encoding="utf-8"))["language"] == "ja"
     assert i18n.saved_language() == "ja"
 

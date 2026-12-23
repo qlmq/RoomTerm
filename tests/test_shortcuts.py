@@ -1,34 +1,26 @@
 """Choosing keyboard shortcuts, and pressing them in a real terminal."""
 
-import PySide6QtAds as ads
 import pytest
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
 from roomterm import settings, shortcuts
-from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.settings_dialog import SettingsDialog
-from roomterm.window_manager import WindowManager
+from common import TAB
 from qt_wait import pause, wait_until
-
-SHELL = ShellProfile("Shell", ["cmd.exe"])
 
 
 @pytest.fixture
-def window():
-    window = WindowManager(ProfileSet([SHELL], SHELL)).create_window()
-    terminal = window.add_pane(ads.CenterDockWidgetArea).widget()
-    window.show()
+def terminal(window):
+    terminal = window.add_pane(TAB).widget()
     assert wait_until(lambda: terminal.cwd)
-    yield window
-    window.manager.quit()
-    pause(300)
+    return terminal
 
 
 def press(terminal, text):
     keys = QKeySequence(text)[0]
     QTest.keyClick(terminal, keys.key(), keys.keyboardModifiers())
-    pause(150)
+    pause(20)
 
 
 def record_input(terminal):
@@ -50,28 +42,26 @@ DEFAULTS = {
 }  # fmt: skip
 
 
-@pytest.mark.parametrize("keys", ["Ctrl+A", "Ctrl+Z", "Ctrl+Left", "F5", "Alt+N", "Ctrl+Tab"])
-def test_changed_keys_work_and_do_not_reach_the_shell(window, keys):
-    typed = record_input(window.terminals()[0])
-    settings.update({shortcuts.SETTING: {"new_tab": keys}})
-    window.manager.apply_settings()
-    first = window.terminals()[0]
-    press(first, keys)
-    assert len(window.terminals()) == 2 and typed == []
-    # Also in a pane opened later, whose terminal was made in advance or not.
-    second = next(t for t in window.terminals() if t is not first)
-    assert wait_until(lambda: second.cwd)
-    press(second, keys)
-    assert len(window.terminals()) == 3
-    press(second, "Ctrl+Shift+T")  # No longer a shortcut.
-    assert len(window.terminals()) == 3
-
-
-def test_unassigned_keys_still_reach_the_shell(window):
-    typed = record_input(window.terminals()[0])
-    press(window.terminals()[0], "Ctrl+A")
-    (keys,) = typed
+def test_changed_keys_work_and_do_not_reach_the_shell(window, terminal):
+    typed = record_input(terminal)
+    press(terminal, "Ctrl+A")
+    (keys,) = typed  # Not a shortcut yet.
     assert keys.startswith("\x1b[65;")  # The virtual key, as the console asks for.
+    typed.clear()
+    for number, keys in enumerate(("Ctrl+A", "Ctrl+Z", "Ctrl+Left", "F5", "Alt+N", "Ctrl+Tab")):
+        settings.update({shortcuts.SETTING: {"new_tab": keys}})
+        window.manager.apply_settings()
+        terminal.focus_terminal()
+        press(terminal, keys)
+        assert len(window.terminals()) == number + 2 and typed == [], keys
+    # Also in a pane opened later, whose terminal was made in advance or not.
+    later = window.terminals()[-1]
+    assert wait_until(lambda: later.cwd)
+    count = len(window.terminals())
+    press(later, keys)
+    assert len(window.terminals()) == count + 1
+    press(later, DEFAULTS["new_tab"])  # No longer a shortcut.
+    assert len(window.terminals()) == count + 1
 
 
 def test_unusable_saved_keys_are_ignored():
@@ -105,8 +95,7 @@ def test_settings_page(window):
     assert texts(page._keys) == DEFAULTS and page.values() == {shortcuts.SETTING: {}}
 
 
-def test_enter_with_modifiers_reaches_programs_that_know_it(window):
-    terminal = window.terminals()[0]
+def test_enter_with_modifiers_reaches_programs_that_know_it(terminal):
     typed = record_input(terminal)
     # The shell would answer with a new prompt.
     terminal.typed.disconnect(terminal.session.write)
@@ -122,7 +111,7 @@ def test_enter_with_modifiers_reaches_programs_that_know_it(window):
     plain = ["\r", "\r", "\r", "\x1b\r"]
     assert press_all() == plain
     terminal.feed("\x1b[?u")  # What such a program asks when it starts.
-    pause(100)
+    pause(50)
     assert press_all() == ["\r", "\x1b[13;2u", "\x1b[13;5u", "\x1b\r"]
     # The prompt of the shell.
     terminal.feed("\x1b]9;9;C:\\Windows\x1b\\")
