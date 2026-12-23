@@ -41,6 +41,8 @@ uv run roomterm
 
 ダブルクリックで単語、トリプルクリックで行を選択します。Alt を押しながらドラッグすると、四角い範囲を選択できます。Vim など、自分でマウスを使うプログラムの中では、Shift を押しながら選択します。
 
+コピーしたファイルや Snipping Tool で撮った画像は、パスとして貼り付けます。画像のパスは、Claude Code では `[Image #1]` になります。
+
 Claude Code など、対応を問い合わせてくるプログラムには、Shift+Enter と Ctrl+Enter を Enter と区別して送ります。Claude Code では Shift+Enter で改行できます。変えたいときは、[Claude Code 側のキー設定](https://code.claude.com/docs/en/keybindings)（`~/.claude/keybindings.json`）で指定します。たとえば、Enter で改行し、Shift+Enter で送信するには次のように書きます。
 
 ```json

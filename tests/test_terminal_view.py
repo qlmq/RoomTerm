@@ -1,7 +1,7 @@
 """The terminal screen without a shell: what it draws, and what it does with input."""
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from roomterm.appearance import Appearance
 from roomterm.terminal_font import Face
-from roomterm.terminal_view import TerminalView, _contrast, _readable
+from roomterm.terminal_view import TerminalView, _contrast, _pasted_text, _readable
 from roomterm.terminal_widget import TerminalPreview
 from qt_wait import pause, wait_until
 
@@ -288,6 +288,21 @@ def test_pasting(view, clipboard):
     drag(view, (0, 0), (3, 0))
     right_click(view)  # Copies, as something is selected.
     assert clipboard.text() == "text" and len(view.typed_texts) == 4
+
+
+@pytest.mark.parametrize("urls, text", [
+    (["file:///C:/a/日本.png"], "C:\\a\\日本.png"),
+    (["file:///C:/a%20b/c.png"], '"C:\\a b\\c.png"'),
+    (["file:///C:/%7B8A-1%7D.png", "file:///C:/x.txt"], '"C:\\{8A-1}.png" C:\\x.txt'),
+    (["file://server/share/x.txt"], "\\\\server\\share\\x.txt"),
+    (["https://example.com/a"], "https://example.com/a"),
+])  # fmt: skip
+def test_copied_files_are_pasted_as_paths(urls, text):
+    data = QMimeData()
+    data.setUrls([QUrl(url) for url in urls])
+    assert _pasted_text(data) == text
+    data.setText("the text")
+    assert _pasted_text(data) == "the text"
 
 
 def test_scrolling_with_the_wheel_and_back_by_typing(view):

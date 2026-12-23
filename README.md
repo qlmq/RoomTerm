@@ -41,6 +41,8 @@ All keys except those for copying and pasting can be changed on the "Shortcuts" 
 
 Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
 
+Copied files, including new screenshots of the Snipping Tool, are pasted as their paths. Claude Code turns those of images into `[Image #1]`.
+
 Claude Code, and other programs that ask for it, can tell Shift+Enter and Ctrl+Enter from Enter. In Claude Code, Shift+Enter starts a new line. You can change that in [its own key bindings](https://code.claude.com/docs/en/keybindings), `~/.claude/keybindings.json`. For example, to start a new line with Enter and send with Shift+Enter:
 
 ```json

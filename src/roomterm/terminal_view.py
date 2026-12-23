@@ -3,10 +3,21 @@ mouse and the input method. It works without a shell."""
 
 from __future__ import annotations
 
+import re
 import time
 from functools import lru_cache
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QDir,
+    QEvent,
+    QMimeData,
+    QPointF,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -518,7 +529,7 @@ class TerminalView(QWidget):
             self._draw_soon()
 
     def paste(self) -> None:
-        if text := QGuiApplication.clipboard().text():
+        if text := _pasted_text(QGuiApplication.clipboard().mimeData()):
             self._type(self.terminal.encode_paste(text))
 
     def contextMenuEvent(self, event) -> None:
@@ -685,6 +696,20 @@ class TerminalView(QWidget):
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
         self.update()
+
+
+def _pasted_text(data: QMimeData) -> str:
+    """The text, or the paths of copied files. Qt would make URLs of those, but Claude
+    Code recognizes an image, such as a new screenshot, by its path."""
+    if data.hasFormat("text/plain") or not data.hasUrls():
+        return data.text()
+    paths = [QDir.toNativeSeparators(url.toLocalFile()) for url in data.urls()]
+    if not all(paths):
+        return data.text()
+    # Quoted if a shell could take it for more than one word.
+    return " ".join(
+        path if re.fullmatch(r"[\w.:~\\-]+", path) else f'"{path}"' for path in paths
+    )
 
 
 @lru_cache(maxsize=4096)
