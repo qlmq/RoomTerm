@@ -77,7 +77,9 @@ The title bar has a button for each shell found on your computer: PowerShell, Po
 
 - Click: open in a new tab
 - Alt+click: open in a split to the right
-- Right-click: choose how to open it, also in a new window or as administrator, or hide it from the toolbar
+- Shift+click: open in a new window
+- Ctrl+click: open as administrator, in a new window
+- Right-click: choose how to open it, or hide it from the toolbar
 
 New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That, the default shell itself, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
 
@@ -95,7 +97,7 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
 
 Shells with administrator rights get windows of their own, with a shield in the title bar and "Administrator:" in the title. All tabs and panes of such a window have these rights.
 
-- "Open as administrator" in the context menu of a shell button opens that shell in a new window.
+- Ctrl+click on a shell button, or "Open as administrator" in its context menu, opens that shell in a new window.
 - "Reopen window as administrator" in the menu of the icon at the top left closes the window and opens it again with the same layout, shells, folders and Claude Code conversations. The shells are started anew. If you decline in the confirmation of Windows, the window stays as it is. Claude Code, and every command it runs, has administrator rights then.
 
 Rights cannot be mixed within a window: any program could then control the administrator's shell through a window that has no such rights.

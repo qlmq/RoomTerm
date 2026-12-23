@@ -153,22 +153,31 @@ class MainWindow(CustomTitleBarWindow):
 
     def update_shell_buttons(self) -> None:
         self.title_bar.clear_shells()
+        hints = [tr("Alt+click: split right"), tr("Shift+click: new window")]
+        if not elevation.is_admin():
+            hints.append(tr("Ctrl+click: as administrator"))
         hidden = settings.get(settings.HIDDEN_SHELLS, [])
         for profile in self.manager.profiles.profiles:
             if profile.name in hidden:
                 continue
             self.title_bar.add_shell(
                 theme.shell_icon(profile),
-                tr("{shell} (Alt+click: split right)").format(shell=profile.name),
+                "\n".join([profile.name, *hints]),
                 partial(self._on_shell_clicked, profile),
                 partial(self._show_shell_menu, profile),
             )
 
     def _on_shell_clicked(self, profile: ShellProfile) -> None:
-        alt = QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier
-        self.add_pane(
-            ads.RightDockWidgetArea if alt else ads.CenterDockWidgetArea, profile
-        )
+        """The same modifier keys as in Windows Terminal."""
+        held = QApplication.keyboardModifiers()
+        if held & Qt.KeyboardModifier.ControlModifier and not elevation.is_admin():
+            self.manager.open_elevated(self, profile)
+        elif held & Qt.KeyboardModifier.ShiftModifier:
+            self.manager.open_window(profile)
+        elif held & Qt.KeyboardModifier.AltModifier:
+            self.add_pane(ads.RightDockWidgetArea, profile)
+        else:
+            self.add_pane(ads.CenterDockWidgetArea, profile)
 
     def _show_shell_menu(self, profile: ShellProfile, position: QPoint) -> None:
         self._create_shell_menu(profile).popup(position)

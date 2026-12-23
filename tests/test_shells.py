@@ -152,7 +152,7 @@ def test_order_of_shells_is_saved_and_shown(window):
     window.manager.apply_settings()
     assert window.manager.profiles.default is ONE
     tooltips = [button.toolTip() for button in shell_buttons(window)]
-    assert [text.split(" (")[0] for text in tooltips] == ["Two", "One"]
+    assert [text.splitlines()[0] for text in tooltips] == ["Two", "One"]
 
 
 def test_order_applies_at_start_without_changing_the_default():

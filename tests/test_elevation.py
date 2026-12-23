@@ -5,6 +5,8 @@ import subprocess
 
 import PySide6QtAds as ads
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from roomterm import elevation
@@ -180,6 +182,47 @@ def test_declined_or_failed_start_changes_nothing(start, monkeypatch, error, war
     assert started[0].lpVerb == "runas" and '"--shell=Other shell"' in started[0].lpParameters
     assert len(shown) == warnings
     assert manager.windows == [window] and window.isVisible()
+
+
+def click_shell(window, *modifiers):
+    """Click the button of the other shell. Returns the number of panes in each window."""
+    held = Qt.KeyboardModifier.NoModifier
+    for modifier in modifiers:
+        held |= modifier
+    button = window.title_bar._shells.itemAt(1).widget()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, held)
+    pause(100)
+    return [len(w.terminals()) for w in window.manager.windows]
+
+
+CTRL = Qt.KeyboardModifier.ControlModifier
+SHIFT = Qt.KeyboardModifier.ShiftModifier
+ALT = Qt.KeyboardModifier.AltModifier
+
+
+def test_modifier_keys_on_shell_buttons(start, requests):
+    window = open_window(start())
+    first = window.dock_manager.findDockWidget("pane-1")
+    assert click_shell(window, CTRL) == [1]
+    assert requests == [elevation.Request(shell="Other shell")]
+    assert click_shell(window) == [2]
+    assert window.dock_manager.findDockWidget("pane-2").dockAreaWidget() is first.dockAreaWidget()
+    assert click_shell(window, ALT) == [3]
+    split = window.dock_manager.findDockWidget("pane-3")
+    assert split.dockAreaWidget() is not first.dockAreaWidget()
+    assert click_shell(window, SHIFT) == [3, 1]
+    assert window.manager.windows[1].terminals()[0].profile is OTHER
+    assert len(requests) == 1
+    assert "Ctrl+click" in window.title_bar._shells.itemAt(1).widget().toolTip()
+
+
+def test_ctrl_click_with_the_rights_opens_a_tab(start, requests, monkeypatch):
+    monkeypatch.setattr(elevation, "is_admin", lambda: True)
+    window = open_window(start(is_elevated=True))
+    assert click_shell(window, CTRL) == [2]
+    assert click_shell(window, CTRL, SHIFT) == [2, 1]
+    assert requests == []
+    assert "Ctrl+click" not in window.title_bar._shells.itemAt(1).widget().toolTip()
 
 
 def test_menus(start, requests, monkeypatch):
