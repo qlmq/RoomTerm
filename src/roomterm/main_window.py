@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from ctypes import wintypes
 from functools import partial
 from itertools import count
@@ -38,6 +39,8 @@ if TYPE_CHECKING:
 
 MAX_CLOSED_PANES = 20
 
+WM_QUERYENDSESSION, WM_ENDSESSION = 0x0011, 0x0016
+
 
 class MainWindow(CustomTitleBarWindow):
     def __init__(self, manager: WindowManager) -> None:
@@ -46,6 +49,7 @@ class MainWindow(CustomTitleBarWindow):
         self._closing = False
         self.is_handed_over = False  # To a window of the administrator.
         self._last_focused = ""
+        self._closing_panes: list[ads.CDockWidget] = []  # Asked to close.
         self._closed_panes: list[SavedPane] = []  # The one closed last comes last.
         self.session: str | None = None  # The named session it belongs to.
         self.slot = 0
@@ -292,6 +296,22 @@ class MainWindow(CustomTitleBarWindow):
             ads.CenterDockWidgetArea, current, title, profile, pane.cwd, command
         )
 
+    def _on_close_requested(self, dock: ads.CDockWidget) -> None:
+        """Called when the user closes the pane. Those closed together, like the other
+        tabs or a detached window, are confirmed together."""
+        self._closing_panes.append(dock)
+        if len(self._closing_panes) == 1:
+            QTimer.singleShot(0, self, self._close_requested_panes)
+
+    def _close_requested_panes(self) -> None:
+        docks, self._closing_panes = self._closing_panes, []
+        if self._closing or not self.manager.may_close(self, docks):
+            return
+        for dock in docks:
+            # Its shell may have ended meanwhile, which closes it too.
+            if dock in self.dock_manager.dockWidgetsMap().values():
+                dock.closeDockWidget()
+
     def _on_pane_closed(self, dock: ads.CDockWidget) -> None:
         """Called when the pane is gone from the layout, with its shell still there."""
         terminal = dock.widget()
@@ -340,7 +360,7 @@ class MainWindow(CustomTitleBarWindow):
             case "rename":
                 self.rename_pane(dock)
             case "close":
-                dock.closeDockWidget()
+                dock.requestCloseDockWidget()
             case "detach":
                 dock.setFloating()
 
@@ -398,6 +418,8 @@ class MainWindow(CustomTitleBarWindow):
         dock.setIcon(theme.shell_icon(profile))
         dock.setWidget(terminal, ads.CDockWidget.ForceNoScrollArea)
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
+        dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
+        dock.closeRequested.connect(partial(self._on_close_requested, dock))
         dock.tabWidget().installEventFilter(self)
         self._show_close_button(dock.tabWidget(), False)
         dock.closed.connect(partial(self._on_pane_closed, dock))
@@ -477,7 +499,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def close_current_pane(self) -> None:
         if current := self.focused_pane():
-            current.closeDockWidget()
+            current.requestCloseDockWidget()
 
     def _on_focus_changed(self, _old, new) -> None:
         if new and new.dockManager() is self.dock_manager:
@@ -486,10 +508,15 @@ class MainWindow(CustomTitleBarWindow):
                 terminal.focus_terminal()
 
     def nativeEvent(self, event_type, message):
-        kind = wintypes.MSG.from_address(int(message)).message
+        native = wintypes.MSG.from_address(int(message))
+        kind = native.message
         if kind == elevation.TAKE_OVER_MESSAGE:
             QTimer.singleShot(0, self, lambda: self.manager.hand_over(self))
             return True, 0
+        if kind == WM_QUERYENDSESSION:
+            self.manager.is_windows_ending = True
+        elif kind == WM_ENDSESSION:  # Without wParam, it goes on after all.
+            self.manager.is_windows_ending = bool(native.wParam)
         return super().nativeEvent(event_type, message)
 
     def changeEvent(self, event) -> None:
@@ -500,8 +527,12 @@ class MainWindow(CustomTitleBarWindow):
     def closeEvent(self, event) -> None:
         if self._closing:
             return
+        requested = time.monotonic()
+        if not self.manager.may_close(self):
+            event.ignore()
+            return
         self._closing = True
-        self.manager.window_closing(self)
+        self.manager.window_closing(self, requested)
         for terminal in self.terminals():
             terminal.shutdown()
         # Also closes floating windows, which would keep the app running.

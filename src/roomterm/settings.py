@@ -12,6 +12,9 @@ DEFAULT_SHELL = "default_shell"  # Profile name.
 NEW_TAB_USES_DEFAULT = "new_tab_uses_default_shell"  # Not that of the current pane.
 SHELL_ORDER = "shell_order"  # Profile names; shells not listed come last.
 HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
+# Also when Claude Code is not working.
+CONFIRM_RESTART = "always_confirm_restart"
+CONFIRM_QUIT = "always_confirm_quit"
 
 
 def _read() -> dict[str, Any]:

@@ -67,7 +67,9 @@ To rename a tab, double-click it or choose "Rename tab..." from its context menu
 
 Click the icon at the top left for a menu of the window and RoomTerm itself. "Rename window..." gives the window a name, which the taskbar shows so that you can tell your windows apart. It is kept like the names of tabs.
 
-The menu also restarts or quits RoomTerm. Both apply to all windows, and ask first if Claude Code is working. The window's close button closes only that window.
+The menu also restarts or quits RoomTerm. Both apply to all windows. The window's close button closes only that window.
+
+While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit. On the "General" page of the settings, you can have it always ask before restarting or quitting. Closing the last window counts as quitting.
 
 Panes cannot be moved to another window.
 

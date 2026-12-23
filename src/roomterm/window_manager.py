@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 
 import PySide6QtAds as ads
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from roomterm import clicks, elevation, settings, shortcuts, theme
@@ -53,6 +54,7 @@ class WindowManager(QObject):
         self._saved: list[SavedWindow] | None = None
         self._just_closed: list[tuple[float, SavedWindow]] = []
         self._quitting = False
+        self.is_windows_ending = False  # The user logs off or shuts down the computer.
         _configure_docking()
         self.shortcuts = shortcuts.load()
         self.clicks = clicks.load()
@@ -95,7 +97,7 @@ class WindowManager(QObject):
         until that asks for it (`hand_over`), or if the user declines."""
         question = tr("Claude Code is still working in: {panes}\n"
                       "Reopening interrupts it. Reopen anyway?")  # fmt: skip
-        if not self._may_interrupt_claude([window], question):
+        if not self._confirm(window, window.shells(), question):
             return
         state, = self._states([window])
         state = replace(state, session=None, slot=0, name=window.shown_name)
@@ -121,8 +123,8 @@ class WindowManager(QObject):
 
     @staticmethod
     def bring_to_front(window: MainWindow) -> None:
-        if window.isMinimized():
-            window.showNormal()
+        if window.isMinimized():  # It may have been maximized before.
+            window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
         window.raise_()
         window.activateWindow()
 
@@ -197,10 +199,10 @@ class WindowManager(QObject):
             self.windows.remove(window)
             self.windows.append(window)
 
-    def window_closing(self, window: MainWindow) -> None:
-        """Called while the window still has its panes."""
+    def window_closing(self, window: MainWindow, now: float) -> None:
+        """Called while the window still has its panes. `now` is when it was asked to
+        close, by the monotonic clock: the user may have taken long to confirm."""
         if not self._quitting:
-            now = time.monotonic()
             self._just_closed = [
                 (closed, state)
                 for closed, state in self._just_closed
@@ -236,14 +238,7 @@ class WindowManager(QObject):
 
     def quit(self, restart: bool = False) -> None:
         """Close all windows, to be reopened by the next start, or right away."""
-        question = (
-            tr("Claude Code is still working in: {panes}\n"
-               "Restarting interrupts it. Restart anyway?")
-            if restart else
-            tr("Claude Code is still working in: {panes}\n"
-               "Quitting interrupts it. Quit anyway?")
-        )  # fmt: skip
-        if not self._may_interrupt_claude(self.windows, question):
+        if not self._may_quit(restart):
             return
         self.last_states = states = self.states()
         self._save(states)
@@ -255,20 +250,57 @@ class WindowManager(QObject):
         for window in list(self.windows):
             window.close()
 
-    def _may_interrupt_claude(self, windows: list[MainWindow], question: str) -> bool:
-        """Ask the user if Claude Code is working in one of the windows."""
-        busy = [
-            dock.windowTitle()
-            for window, dock in self.panes_with_busy_claude()
-            if window in windows
-        ]
-        if not busy:
+    def _may_quit(self, restart: bool = False) -> bool:
+        if not self.windows:
             return True
+        if restart:
+            question = tr("Claude Code is still working in: {panes}\n"
+                          "Restarting interrupts it. Restart anyway?")  # fmt: skip
+            always = tr("Restart RoomTerm? This ends the programs in all panes.")
+        else:
+            question = tr("Claude Code is still working in: {panes}\n"
+                          "Quitting interrupts it. Quit anyway?")  # fmt: skip
+            always = tr("Quit RoomTerm? This ends the programs in all panes.")
+        if not settings.get(settings.CONFIRM_RESTART if restart else settings.CONFIRM_QUIT, False):
+            always = ""
+        shells = {pid: dock for window in self.windows for pid, dock in window.shells().items()}
+        return self._confirm(self.windows[-1], shells, question, always)
+
+    def may_close(
+        self, window: MainWindow, panes: Collection[ads.CDockWidget] | None = None
+    ) -> bool:
+        """Whether to close the panes, or the whole window; asks the user if needed."""
+        shells = window.shells()
+        if panes is not None:
+            shells = {pid: dock for pid, dock in shells.items() if dock in panes}
+        elif self._quitting or window.is_handed_over or self.is_windows_ending:
+            return True  # Already confirmed, or not to be held up.
+        elif self.windows == [window]:
+            return self._may_quit()
+        question = tr("Claude Code is still working in: {panes}\n"
+                      "Closing interrupts it. Close anyway?")  # fmt: skip
+        return self._confirm(window, shells, question)
+
+    def _confirm(
+        self,
+        window: MainWindow,
+        shells: dict[int, ads.CDockWidget],
+        question: str,
+        always: str = "",
+    ) -> bool:
+        """Ask the user the question if Claude Code is working in one of the shells, and
+        otherwise the one to ask `always`, if any."""
+        busy = [shells[pid] for pid, claude in find_sessions(shells).items() if claude.is_busy]
+        if busy:
+            question = question.format(panes=", ".join(dock.windowTitle() for dock in busy))
+        elif not (question := always):
+            return True
+        if window.isMinimized():  # Closed from the taskbar.
+            self.bring_to_front(window)
         buttons = QMessageBox.StandardButton
         answer = QMessageBox.question(
-            windows[-1], "RoomTerm", question.format(panes=", ".join(busy)),
-            buttons.Yes | buttons.No, buttons.No,
-        )  # fmt: skip
+            window, "RoomTerm", question, buttons.Yes | buttons.No, buttons.No
+        )
         return answer == buttons.Yes
 
     def autosave(self) -> None:

@@ -99,9 +99,20 @@ class GeneralPage(SettingsPage):
         form.setContentsMargins(0, 0, 0, 0)
         form.addRow(tr("Language"), self.language)
         form.addRow("", _note(tr("The language changes when RoomTerm is started again.")))
+        self.confirm_restart = QCheckBox(tr("Restart RoomTerm"))
+        self.confirm_restart.setChecked(settings.get(settings.CONFIRM_RESTART, False))
+        self.confirm_quit = QCheckBox(tr("Quit RoomTerm"))
+        self.confirm_quit.setChecked(settings.get(settings.CONFIRM_QUIT, False))
+        form.addRow(tr("Always confirm"), _row(self.confirm_restart, self.confirm_quit))
+        form.addRow("", _note(tr("Otherwise, RoomTerm asks only while Claude Code is working. "
+                                 "Closing the last window also quits.")))  # fmt: skip
 
     def values(self) -> dict[str, Any]:
-        return {i18n.LANGUAGE_SETTING: self.language.currentData()}
+        return {
+            i18n.LANGUAGE_SETTING: self.language.currentData(),
+            settings.CONFIRM_RESTART: self.confirm_restart.isChecked(),
+            settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
+        }
 
 
 class AppearancePage(SettingsPage):
