@@ -75,7 +75,7 @@ def test_unusable_saved_keys_are_ignored():
 
 def test_settings_page(window):
     dialog = SettingsDialog(window, window.manager.profiles)
-    page = dialog.pages[4]
+    page = dialog.pages[3]
     assert page.values() == {shortcuts.SETTING: {}}
     for keys in ("A", "Shift+A", "Ctrl+V"):
         page.edits["quit"].setKeySequence(QKeySequence(keys))
@@ -90,7 +90,7 @@ def test_settings_page(window):
     window.manager.apply_settings()
     assert window._commands["restart"].toolTip() == "Restart RoomTerm (Ctrl+Shift+T)"
 
-    page = SettingsDialog(window, window.manager.profiles).pages[4]
+    page = SettingsDialog(window, window.manager.profiles).pages[3]
     page._reset()
     assert texts(page._keys) == DEFAULTS and page.values() == {shortcuts.SETTING: {}}
 

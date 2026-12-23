@@ -95,7 +95,7 @@ def test_settings_page(window):
     assert shell_buttons(window) == ["Shell"]
 
     dialog = SettingsDialog(window, window.manager.profiles)
-    page = dialog.pages[3]
+    page = dialog.pages[2]
     first, second = page.toolbar.item(0), page.toolbar.item(1)
     assert first.checkState() == Qt.CheckState.Checked
     assert second.checkState() == Qt.CheckState.Unchecked

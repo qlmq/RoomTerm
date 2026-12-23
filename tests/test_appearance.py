@@ -84,20 +84,25 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
 
     dialog = SettingsDialog(window, window.manager.profiles)
     dialog.show()
-    dialog.sidebar.setCurrentRow(2)
-    look, page = dialog.pages[1:3]
-    assert dialog.appearance() == Appearance()
+    dialog.sidebar.setCurrentRow(1)
+    page = dialog.pages[1]
+    assert page.chosen() == Appearance()
     assert wait_until(lambda: shown(page.preview) == default)
-    choose_scheme(look, "Solarized Light")
+    tried = []
+    dialog.style_chosen.connect(tried.append)
     page.font_size.setValue(15)
     page.antialiasing.setCurrentText("ClearType")
     page.cursor_style.setCurrentText("Underline")
     page.cursor_blink.setChecked(False)
+    assert wait_until(lambda: shown(page.preview) == "#0c0c0c 15 underline False")
+    pause(150)
+    assert tried == []  # What is only in the panes waits for OK.
+    choose_scheme(page, "Solarized Light")
     changed = "#fdf6e3 15 underline False"
     assert wait_until(lambda: shown(page.preview) == changed)
+    assert wait_until(lambda: tried)
+    assert tried == [Appearance(color_scheme="Solarized Light")]
     assert shown(terminal) == default
-    dialog.sidebar.setCurrentRow(1)
-    assert wait_until(lambda: shown(look.preview) == changed)
 
     dialog.accept()
     window.manager.apply_settings()
@@ -114,7 +119,7 @@ def test_missing_fonts_stay_chosen_and_fall_back(window):
     for font in tab_font(window.add_pane(TAB)), shown_font(window.title_bar._logo.menu()):
         assert font[0].startswith("Segoe UI")
     dialog = SettingsDialog(window, window.manager.profiles)
-    assert dialog.pages[2].font_family.currentText() == name
+    assert dialog.pages[1].font_family.currentText() == name
     dialog.accept()
     saved = load_appearance()
     assert saved.font_family == saved.tabs.font_family == saved.ui_font_family == name
@@ -138,7 +143,7 @@ def test_rows_of_the_settings_lists_do_not_overlap(window):
     dialog = SettingsDialog(window, window.manager.profiles)
     dialog.show()
     for index, view in (
-        (0, dialog.sidebar), (1, dialog.pages[1].schemes), (3, dialog.pages[3].toolbar),
+        (0, dialog.sidebar), (1, dialog.pages[1].schemes), (2, dialog.pages[2].toolbar),
     ):  # fmt: skip
         dialog.sidebar.setCurrentRow(index)
         pause(20)

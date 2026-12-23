@@ -106,7 +106,7 @@ def test_actions_of_the_clicks_can_be_chosen(window, monkeypatch):
     assert renamed == [first]
 
     dialog = SettingsDialog(window, window.manager.profiles)
-    boxes = dialog.pages[5].actions
+    boxes = dialog.pages[4].actions
     chosen = {
         "tab_double": "none", "tab_middle": "rename", "bar_double": "none", "bar_middle": "new_tab",
     }  # fmt: skip

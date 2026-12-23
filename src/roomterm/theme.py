@@ -200,6 +200,7 @@ QDialog {{ background: {c.dialog}; }}
 #sessions::item:hover {{ background: {c.pressed}; }}
 #sessions::item:selected {{ background: {c.hover}; color: {c.text}; }}
 #heading {{ font-size: {round(font_size * 5 / 3)}pt; font-weight: 600; }}
+#group {{ font-weight: 600; }}
 #note {{ color: {c.muted}; }}
 """
 

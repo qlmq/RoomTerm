@@ -74,15 +74,10 @@ _PREVIEW_TEXT = (
 
 class SettingsPage(QWidget):
     title = ""
-    changed = Signal()  # Only of the pages with a part of the `Appearance`.
 
     def values(self) -> dict[str, Any]:
-        """What to save, as keys and values of settings.json, besides the `Appearance`."""
+        """What to save, as keys and values of settings.json."""
         return {}
-
-    def applied_to(self, appearance: Appearance) -> Appearance:
-        """`appearance` with what is chosen on this page."""
-        return appearance
 
 
 class GeneralPage(SettingsPage):
@@ -116,32 +111,16 @@ class GeneralPage(SettingsPage):
 
 
 class AppearancePage(SettingsPage):
-    """What is tried on the windows while choosing."""
+    """The colors, the interface and the tabs are tried on the windows while choosing. The
+    rest is only shown in the preview until OK: another font size changes the number of
+    columns, and the programs in the panes would draw everything anew each time."""
+
+    style_changed = Signal()  # Something to try on the windows.
 
     def __init__(self, saved: Appearance) -> None:
         super().__init__()
         self.title = tr("Appearance")
-
-        self.ui_font_family = _text_font_box(saved.ui_font_family, tr("Default"))
-        self.ui_font_size = _NumberBox(
-            MIN_FONT_SIZE, MAX_UI_FONT_SIZE, saved.ui_font_size, tr(" pt")
-        )
-        tabs = saved.tabs
-        self.tab_font_family = _text_font_box(tabs.font_family, tr("Same as the interface"))
-        self.tab_font_size = _NumberBox(
-            MIN_FONT_SIZE, MAX_TAB_FONT_SIZE, tabs.font_size, tr(" pt")
-        )
-        self.tab_height = _NumberBox(MIN_TAB_HEIGHT, MAX_TAB_HEIGHT, tabs.height, tr(" px"))
-        self.close_button = QComboBox()
-        for text, mode in (
-            (tr("Always"), "always"),
-            (tr("Only under the mouse pointer"), "hover"),
-            (tr("Never"), "never"),
-        ):
-            self.close_button.addItem(text, mode)
-        self.close_button.setCurrentIndex(self.close_button.findData(tabs.close_button))
-        self.close_button.setToolTip(tr("Tabs can also be closed from their context menu or "
-                                        "with the keyboard shortcut."))  # fmt: skip
+        self._saved = saved
 
         self.schemes = QListWidget()
         self.schemes.setObjectName("schemes")
@@ -153,32 +132,84 @@ class AppearancePage(SettingsPage):
                 self.schemes.setCurrentRow(row)
         self.preview = TerminalPreview(saved, _PREVIEW_TEXT)
 
-        form = QFormLayout()
-        form.addRow(tr("Interface font"), _row(self.ui_font_family, self.ui_font_size))
-        form.addRow(tr("Tab font"), _row(self.tab_font_family, self.tab_font_size))
-        form.addRow(tr("Tab height"), _row(self.tab_height))
-        form.addRow(tr("Close button of tabs"), _row(self.close_button))
+        self.font_family = _FontBox(monospaced_families(), saved.font_family)
+        self.font_size = _NumberBox(MIN_FONT_SIZE, MAX_FONT_SIZE, saved.font_size, tr(" pt"))
+        self.antialiasing = _choice(
+            saved.antialiasing, {"grayscale": tr("Grayscale"), "cleartype": "ClearType"}
+        )
+        self.cursor_style = _choice(
+            saved.cursor_style,
+            {"block": tr("Block"), "bar": tr("Bar"), "underline": tr("Underline")},
+        )
+        self.cursor_blink = QCheckBox(tr("Blinking"))
+        self.cursor_blink.setChecked(saved.cursor_blink)
+
+        self.ui_font_family = _FontBox(text_families(), saved.ui_font_family, tr("Default"))
+        self.ui_font_size = _NumberBox(
+            MIN_FONT_SIZE, MAX_UI_FONT_SIZE, saved.ui_font_size, tr(" pt")
+        )
+        tabs = saved.tabs
+        self.tab_font_family = _FontBox(
+            text_families(), tabs.font_family, tr("Same as the interface")
+        )
+        self.tab_font_size = _NumberBox(
+            MIN_FONT_SIZE, MAX_TAB_FONT_SIZE, tabs.font_size, tr(" pt")
+        )
+        self.tab_height = _NumberBox(MIN_TAB_HEIGHT, MAX_TAB_HEIGHT, tabs.height, tr(" px"))
+        self.close_button = _choice(tabs.close_button, {
+            "always": tr("Always"),
+            "hover": tr("Only under the mouse pointer"),
+            "never": tr("Never"),
+        })  # fmt: skip
+        self.close_button.setToolTip(tr("Tabs can also be closed from their context menu or "
+                                        "with the keyboard shortcut."))  # fmt: skip
+
         colors = QHBoxLayout()
         colors.setSpacing(12)
         colors.addWidget(self.schemes, 2)
         colors.addWidget(self.preview, 3)
+        terminal = _group(tr("Terminal"), {
+            tr("Font"): _wide_row(self.font_family, self.font_size),
+            tr("Antialiasing"): _row(self.antialiasing),
+            tr("Cursor"): _row(self.cursor_style, self.cursor_blink),
+        })  # fmt: skip
+        window = _group(tr("Window"), {
+            tr("Interface font"): _wide_row(self.ui_font_family, self.ui_font_size),
+            tr("Tab font"): _wide_row(self.tab_font_family, self.tab_font_size),
+            tr("Tab height"): _row(self.tab_height),
+            tr("Close button of tabs"): _row(self.close_button),
+        })  # fmt: skip
+        groups = QHBoxLayout()
+        groups.setSpacing(24)
+        groups.addWidget(terminal, 4, Qt.AlignmentFlag.AlignTop)
+        groups.addWidget(window, 5, Qt.AlignmentFlag.AlignTop)  # Its texts are longer.
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(form)
-        layout.addSpacing(8)
-        layout.addWidget(QLabel(tr("Color scheme")))
+        layout.setSpacing(6)
+        layout.addWidget(_group_title(tr("Color scheme")))
         layout.addLayout(colors, 1)
+        layout.addSpacing(6)
+        layout.addLayout(groups)
 
         for changed in (
+            self.schemes.currentRowChanged,
             self.ui_font_family.currentIndexChanged,
             self.ui_font_size.valueChanged,
             self.tab_font_family.currentIndexChanged,
             self.tab_font_size.valueChanged,
             self.tab_height.valueChanged,
             self.close_button.currentIndexChanged,
-            self.schemes.currentRowChanged,
         ):
-            changed.connect(lambda: self.changed.emit())
+            changed.connect(lambda: self.style_changed.emit())
+        for changed in (
+            self.schemes.currentRowChanged,
+            self.font_family.currentIndexChanged,
+            self.font_size.valueChanged,
+            self.antialiasing.currentIndexChanged,
+            self.cursor_style.currentIndexChanged,
+            self.cursor_blink.toggled,
+        ):
+            changed.connect(lambda: self.preview.set_appearance(self.chosen()))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -195,9 +226,10 @@ class AppearancePage(SettingsPage):
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setSizeHint(QSize(0, 28))
 
-    def applied_to(self, appearance: Appearance) -> Appearance:
+    def style(self) -> Appearance:
+        """What to try on the windows."""
         return replace(
-            appearance,
+            self._saved,
             color_scheme=self.schemes.currentItem().data(Qt.ItemDataRole.UserRole),
             ui_font_family=self.ui_font_family.currentData(),
             ui_font_size=self.ui_font_size.value(),
@@ -209,65 +241,18 @@ class AppearancePage(SettingsPage):
             ),
         )
 
-
-class TerminalPage(SettingsPage):
-    """What is only shown in the preview until OK."""
-
-    def __init__(self, saved: Appearance) -> None:
-        super().__init__()
-        self.title = tr("Terminal")
-
-        self.font_family = QComboBox()
-        families = monospaced_families()
-        if saved.font_family not in families:
-            families.insert(0, saved.font_family)
-        self.font_family.addItems(families)
-        self.font_family.setCurrentText(saved.font_family)
-        self.font_size = _NumberBox(MIN_FONT_SIZE, MAX_FONT_SIZE, saved.font_size, tr(" pt"))
-        self.antialiasing = QComboBox()
-        self.antialiasing.addItem(tr("Grayscale"), "grayscale")
-        self.antialiasing.addItem("ClearType", "cleartype")
-        self.antialiasing.setCurrentIndex(self.antialiasing.findData(saved.antialiasing))
-        self.cursor_style = QComboBox()
-        for text, style in (
-            (tr("Block"), "block"),
-            (tr("Bar"), "bar"),
-            (tr("Underline"), "underline"),
-        ):
-            self.cursor_style.addItem(text, style)
-        self.cursor_style.setCurrentIndex(self.cursor_style.findData(saved.cursor_style))
-        self.cursor_blink = QCheckBox(tr("Blinking"))
-        self.cursor_blink.setChecked(saved.cursor_blink)
-        self.preview = TerminalPreview(saved, _PREVIEW_TEXT)
-
-        form = QFormLayout()
-        form.addRow(tr("Font"), _row(self.font_family, self.font_size))
-        form.addRow(tr("Antialiasing"), _row(self.antialiasing))
-        form.addRow(tr("Cursor"), _row(self.cursor_style, self.cursor_blink))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(form)
-        layout.addSpacing(8)
-        layout.addWidget(self.preview, 1)
-
-        for changed in (
-            self.font_family.currentTextChanged,
-            self.font_size.valueChanged,
-            self.antialiasing.currentIndexChanged,
-            self.cursor_style.currentIndexChanged,
-            self.cursor_blink.toggled,
-        ):
-            changed.connect(lambda: self.changed.emit())
-
-    def applied_to(self, appearance: Appearance) -> Appearance:
+    def chosen(self) -> Appearance:
         return replace(
-            appearance,
-            font_family=self.font_family.currentText(),
+            self.style(),
+            font_family=self.font_family.currentData(),
             font_size=self.font_size.value(),
             antialiasing=self.antialiasing.currentData(),
             cursor_style=self.cursor_style.currentData(),
             cursor_blink=self.cursor_blink.isChecked(),
         )
+
+    def values(self) -> dict[str, Any]:
+        return self.chosen().to_settings()
 
 
 class ShellsPage(SettingsPage):
@@ -419,21 +404,16 @@ class SettingsDialog(QDialog):
     def __init__(self, parent: QWidget, profiles: ProfileSet) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Settings"))
-        self.resize(860, 600)
+        self.resize(900, 600)
 
-        self._saved = load_appearance()
-        self._look, terminal = AppearancePage(self._saved), TerminalPage(self._saved)
+        self._look = AppearancePage(load_appearance())
         # Restyling the window takes a moment: not for each row passed by a held key.
         self._style_timer = QTimer(self, singleShot=True, interval=STYLE_DELAY_MS)
         self._style_timer.timeout.connect(self._choose_style)
-        self._look.changed.connect(self._style_timer.start)
-        self._previews = [self._look.preview, terminal.preview]
-        for page in (self._look, terminal):
-            page.changed.connect(self._show_previews)
+        self._look.style_changed.connect(self._style_timer.start)
         self.pages: list[SettingsPage] = [
             GeneralPage(),
             self._look,
-            terminal,
             ShellsPage(profiles),
             ShortcutsPage(),
             MousePage(),
@@ -477,19 +457,8 @@ class SettingsDialog(QDialog):
     def _color_caption(self) -> None:
         set_caption_color(int(self.winId()), theme.colors().chrome)
 
-    def appearance(self) -> Appearance:
-        """All that is chosen."""
-        appearance = self._saved
-        for page in self.pages:
-            appearance = page.applied_to(appearance)
-        return appearance
-
-    def _show_previews(self) -> None:
-        for preview in self._previews:
-            preview.set_appearance(self.appearance())
-
     def _choose_style(self) -> None:
-        self.style_chosen.emit(self._look.applied_to(self._saved))
+        self.style_chosen.emit(self._look.style())
         self._fit_sidebar()
         self._color_caption()
 
@@ -498,7 +467,7 @@ class SettingsDialog(QDialog):
         super().done(result)
 
     def accept(self) -> None:
-        values = self.appearance().to_settings()
+        values: dict[str, Any] = {}
         for page in self.pages:
             values |= page.values()
         try:
@@ -532,23 +501,72 @@ class _NumberBox(QSpinBox):
     def sizeHint(self) -> QSize:
         """With room for the text in larger fonts, which the style of Windows 11 has not."""
         hint = super().sizeHint()
-        text = f"{self.maximum()}{self.suffix()}"
+        digits = "0" * len(str(self.maximum()))  # The same for all with as many.
+        text = f"{digits}{self.suffix()}"
         buttons = 2 * hint.height()
         width = self.fontMetrics().horizontalAdvance(text) + buttons + 16
         return QSize(max(hint.width(), width), hint.height())
 
 
-def _text_font_box(saved: str, default: str) -> QComboBox:
-    """A choice of all fonts with letters; the first item, `default`, has the data ""."""
+def _choice(saved: str, texts: dict[str, str]) -> QComboBox:
+    """A choice of the values, each shown as its text."""
     box = QComboBox()
-    box.addItem(default, "")
-    families = text_families()
-    if saved and saved not in families:
-        families.insert(0, saved)
-    for family in families:
-        box.addItem(family, family)
-    box.setCurrentIndex(box.findData(saved))
+    _fill(box, saved, texts)
     return box
+
+
+def _fill(box: QComboBox, saved: str, texts: dict[str, str]) -> None:
+    for value, text in texts.items():
+        box.addItem(text, value)
+    box.setCurrentIndex(box.findData(saved))
+
+
+class _FontBox(QComboBox):
+    """A choice of fonts. The text `default`, if any, comes first and has the data ""."""
+
+    def __init__(self, families: list[str], saved: str, default: str = "") -> None:
+        super().__init__()
+        if saved and saved not in families:
+            families = [saved, *families]
+        names = {family: family for family in families}
+        _fill(self, saved, {"": default, **names} if default else names)
+        # As wide as there is room, not as the longest name.
+        self.setSizeAdjustPolicy(self.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(10)
+
+    def showPopup(self) -> None:
+        view = self.view()  # With room for the longest name.
+        scroll_bar = view.verticalScrollBar().sizeHint().width()
+        view.setMinimumWidth(view.sizeHintForColumn(0) + scroll_bar)
+        super().showPopup()
+
+
+def _group_title(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("group")
+    return label
+
+
+def _group(title: str, rows: dict[str, QHBoxLayout]) -> QWidget:
+    """Settings under a title, by their labels."""
+    group = QWidget()
+    form = QFormLayout(group)
+    form.setContentsMargins(0, 0, 0, 0)
+    form.setSpacing(6)
+    form.addRow(_group_title(title))
+    for label, row in rows.items():
+        form.addRow(label, row)
+    return group
+
+
+def _wide_row(box: QComboBox, *others: QWidget) -> QHBoxLayout:
+    """The box takes all the room that the others leave."""
+    layout = QHBoxLayout()
+    layout.setSpacing(6)
+    layout.addWidget(box, 1)
+    for widget in others:
+        layout.addWidget(widget)
+    return layout
 
 
 def _row(*widgets: QWidget) -> QHBoxLayout:

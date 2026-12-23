@@ -108,9 +108,13 @@ Administrator windows are not saved, and so not restored at the next start. A wi
 
 ## Font and colors
 
-The "Appearance" page of the settings is about the window: the color scheme, the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never. All of this is tried on the window as you select it; Cancel goes back.
+All of this is on the "Appearance" page of the settings, with a preview:
 
-The "Terminal" page is about what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor. A preview shows them, and OK applies them to the open panes too.
+- Color scheme: for the whole window.
+- Terminal, what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
+- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
+
+The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.
 
 There are 60 color schemes: Campbell, the default of Windows Terminal and of RoomTerm, and others such as Nord, Catppuccin, Dracula, GitHub and Nightfox. They color not only the terminal but also the title bar, tabs, menus and settings. Text too close to its background is adjusted to stay readable.
 

@@ -117,6 +117,7 @@
   "The shells in this window have administrator rights": "このウィンドウのシェルは管理者の権限で動いています",
   "Underline": "下線",
   "Use a combination with Ctrl or Alt, or a function key.": "Ctrl か Alt との組み合わせ、またはファンクションキーを使ってください。",
+  "Window": "ウィンドウ",
   "Window closed": "ウィンドウを閉じたとき",
   "{count} windows": "{count} ウィンドウ",
   "{keys} is used for copying and pasting.": "{keys} はコピーと貼り付けに使います。",
