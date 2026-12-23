@@ -71,7 +71,7 @@ The menu also restarts or quits RoomTerm. Both apply to all windows. The window'
 
 While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit. On the "General" page of the settings, you can have it always ask before restarting or quitting. Closing the last window counts as quitting.
 
-Panes cannot be moved to another window.
+To move a tab to another window, choose "Move to another window" from its context menu and then the window, or a new one. The shell goes on running, with everything in it. A window left without panes closes. Dragging works only within a window.
 
 ## Shells
 

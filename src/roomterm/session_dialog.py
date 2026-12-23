@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
-from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
@@ -28,14 +26,13 @@ from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
 from roomterm.native_frame import set_caption_color
 from roomterm.session_library import KeptSession
-from roomterm.session_store import SavedPane, SavedWindow
+from roomterm.session_store import SavedWindow, describe
 
 if TYPE_CHECKING:
     from roomterm.window_manager import WindowManager
 
 _ENTRY = Qt.ItemDataRole.UserRole  # A MainWindow or KeptSession.
 _TEXT = Qt.ItemDataRole.UserRole + 1  # What the search looks at.
-_NAMES_SHOWN = 3
 
 
 class SessionDialog(QDialog):
@@ -227,7 +224,7 @@ class SessionDialog(QDialog):
         working: set[str] = frozenset(),
     ) -> None:
         panes = [pane for window in windows for pane in window.panes]
-        item = QTreeWidgetItem(section, [name or _summary(windows), details])
+        item = QTreeWidgetItem(section, [name or describe(windows), details])
         item.setData(0, _ENTRY, entry)
         item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         item.setSizeHint(0, QSize(0, 28))
@@ -282,22 +279,3 @@ class SessionDialog(QDialog):
 
 def _key(entry: MainWindow | KeptSession | None) -> object:
     return entry.id if isinstance(entry, KeptSession) else entry
-
-
-def _summary(windows: list[SavedWindow]) -> str:
-    """A name for an entry without one, made of the names of its windows or, for those
-    without, of their panes."""
-    names: dict[str, None] = {}
-    for window in windows:
-        found = [window.name] if window.name else map(_pane_name, window.panes)
-        names |= dict.fromkeys(found)
-    shown = ", ".join(list(names)[:_NAMES_SHOWN])
-    return f"{shown}, ..." if len(names) > _NAMES_SHOWN else shown or tr("Empty window")
-
-
-def _pane_name(pane: SavedPane) -> str:
-    """The tab's name if the user chose it, or else the folder where that tells more."""
-    is_automatic = re.fullmatch(re.escape(pane.profile) + r"( \(\d+\))?", pane.title)
-    if is_automatic and pane.cwd and pane.cwd != str(Path.home()):
-        return PureWindowsPath(pane.cwd).name or pane.cwd
-    return pane.title

@@ -4,14 +4,15 @@ import subprocess
 import sys
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from roomterm import window_manager
 from roomterm.session_store import load_session
 from roomterm.single_instance import SingleInstance
-from common import RIGHT, focus, pane
+from common import RIGHT, TAB, actions, docks, focus, pane, shells_run, titles
 from qt_wait import pause, wait_until
 
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
@@ -110,6 +111,73 @@ def test_shortcuts_work_in_a_detached_pane_also_when_restored(two, start):
     press_in_detached(two.windows[-1])
     two.quit()
     press_in_detached(start(restore=True).windows[-1])
+
+
+def move(dock, to):
+    """Choose it from the context menu of the tab. Returns what else that offered."""
+    tab, position = dock.tabWidget(), QPoint(5, 5)
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, position, tab.mapToGlobal(position))
+    QApplication.sendEvent(tab, event)
+    menu = QApplication.activePopupWidget()
+    submenu = actions(menu)["Move to another window"].menu()
+    windows = {text: action.isEnabled() for text, action in actions(submenu).items() if text}
+    menu.close()  # As a click does, too, before anything else.
+    actions(submenu)[to].trigger()
+    return windows
+
+
+@pytest.mark.parametrize("floating", [False, True])
+def test_moved_pane_goes_on_running(two, floating):
+    first, second = two.windows
+    second.name = "R&D"
+    dock = first.add_pane(TAB)
+    dock.setWindowTitle("Shell (2)")
+    if floating:
+        dock.setFloating()
+    focus(first, dock)
+    assert wait_until(lambda: shells_run(first))
+    terminal, pid, sizes = dock.widget(), dock.widget().session.pid, []
+    terminal.session.write("set KEPT=yes& ping -n 2 127.0.0.1 >nul& echo done-%OS%\r")
+    terminal.resized.connect(lambda *size: sizes.append(size))
+    assert move(dock, to="R&&D") == {"R&&D": True, "New window": True}
+
+    assert len(docks(first)) == 1 and not first.dock_manager.floatingWidgets()
+    assert sorted(titles(second)) == ["Shell", "Shell (2)", "second"]
+    assert wait_until(lambda: QApplication.activeWindow() is second and terminal.hasFocus())
+    assert second.focused_pane().widget() is terminal and terminal.session.pid == pid
+    assert wait_until(lambda: "done-Windows_NT" in terminal.terminal.text())
+    terminal.session.write("echo kept-%KEPT%\r")
+    assert wait_until(lambda: "kept-yes" in terminal.terminal.text())
+    assert len(sizes) == 1  # No size in between, which programs would see.
+
+    # The other window goes on with the pane that is left there.
+    assert first.focused_pane() is pane(first, 1)
+    two.bring_to_front(first)
+    assert wait_until(pane(first, 1).widget().hasFocus)
+    terminal.session.write("exit\r")
+    assert wait_until(lambda: len(docks(second)) == 2)
+    assert titles(first) == ["first"]
+
+
+def test_moving_to_a_new_window_and_the_last_pane(two, start, tmp_path):
+    first, second = two.windows
+    move(pane(second, 2), to="New window")
+    new = two.windows[-1]
+    assert [len(window.terminals()) for window in two.windows] == [1, 1, 1]
+    assert wait_until(new.isActiveWindow)
+
+    # Without names, the windows go by their panes. Another new one would only replace
+    # this one.
+    windows = move(pane(first, 1), to="Shell")
+    assert windows == {"Shell": True, "second": True, "New window": False}
+    assert two.windows == [second, new] and not first.isVisible()
+    assert sorted(titles(new)) == ["Shell", "first"]
+    pane(new, 1).closeDockWidget()  # Reopened here, not where it came from.
+    new.reopen_pane()
+    assert wait_until(lambda: shells_run(new))
+    two.quit()
+    windows = start(restore=True).windows
+    assert [sorted(titles(window)) for window in windows] == [["second"], ["Shell", "first"]]
 
 
 ASK = "import sys, pathlib; from roomterm.single_instance import SingleInstance; " \

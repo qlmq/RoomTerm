@@ -6,8 +6,8 @@ from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QInputDialog, QLabel
 
-from roomterm.session_dialog import SessionDialog, _summary
-from roomterm.session_store import SavedPane, SavedWindow
+from roomterm.session_dialog import SessionDialog
+from roomterm.session_store import SavedPane, SavedWindow, describe
 from common import TAB, actions, focus, pane
 from qt_wait import pause
 
@@ -136,5 +136,5 @@ def test_session_is_described_by_chosen_names():
 
     panes = [saved("Shell (2)"), saved("Logs"), saved("Shell", None)]
     unnamed = SavedWindow(b"", b"", panes)
-    assert _summary([unnamed]) == "Project, Logs, Shell"
-    assert _summary([SavedWindow(b"", b"", panes, name="Work"), unnamed]) == "Work, Project, Logs, ..."
+    assert describe([unnamed]) == "Project, Logs, Shell"
+    assert describe([SavedWindow(b"", b"", panes, name="Work"), unnamed]) == "Work, Project, Logs, ..."

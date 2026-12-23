@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 import time
 from ctypes import wintypes
@@ -29,7 +28,7 @@ from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
 from roomterm.native_frame import CustomTitleBarWindow, set_caption_color
 from roomterm.profiles import ShellProfile
-from roomterm.session_store import SavedPane, SavedWindow
+from roomterm.session_store import SavedPane, SavedWindow, describe, is_automatic
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.shortcuts import commands
 from roomterm.terminal_widget import TerminalWidget
@@ -259,20 +258,19 @@ class MainWindow(CustomTitleBarWindow):
                 profile = current.widget().profile
             else:
                 profile = self.manager.profiles.default
-        return self._insert_pane(area, current, self._unused_title(profile), profile)
+        terminal = self._start_terminal(profile)
+        return self._insert_pane(area, current, self._unused_title(profile), terminal)
 
     def _insert_pane(
         self,
         area: ads.DockWidgetArea,
         current: ads.CDockWidget | None,
         title: str,
-        profile: ShellProfile,
-        cwd: str | None = None,
-        command: str | None = None,
+        terminal: TerminalWidget,
     ) -> ads.CDockWidget:
         used = self.dock_manager.dockWidgetsMap()
         number = next(n for n in count(1) if f"pane-{n}" not in used)
-        dock = self._create_pane(f"pane-{number}", title, profile, cwd, command)
+        dock = self._create_dock(f"pane-{number}", title, terminal)
         self.dock_manager.addDockWidget(
             area, dock, current.dockAreaWidget() if current else None
         )
@@ -286,15 +284,36 @@ class MainWindow(CustomTitleBarWindow):
             return
         pane = self._closed_panes.pop()
         profile = self.manager.profiles.find(pane.profile)
-        title, command = pane.title, pane.command
-        if re.fullmatch(re.escape(profile.name) + r"( \(\d+\))?", title):
-            title = self._unused_title(profile)
-        if command in self.manager.running_conversations():
-            command = None
+        is_running = pane.command in self.manager.running_conversations()
+        terminal = self._start_terminal(profile, pane.cwd, None if is_running else pane.command)
         current = beside.currentDockWidget() if beside else self.focused_pane()
-        self._insert_pane(
-            ads.CenterDockWidgetArea, current, title, profile, pane.cwd, command
-        )
+        title = self._title_from_elsewhere(pane.title, profile)
+        self._insert_pane(ads.CenterDockWidgetArea, current, title, terminal)
+
+    def move_pane(self, dock: ads.CDockWidget, target: MainWindow | None = None) -> None:
+        """Move the pane to the other window, or to a new one, as a tab next to the
+        current one there. Its shell goes on running. A window left empty closes."""
+        target = target or self.manager.create_window()
+        title, area = dock.windowTitle(), dock.dockAreaWidget()
+        terminal = dock.takeWidget()
+        terminal.finished.disconnect()  # It would close the pane here.
+        self.dock_manager.removeDockWidget(dock)
+        dock.deleteLater()
+        title = target._title_from_elsewhere(title, terminal.profile)
+        target._insert_pane(ads.CenterDockWidgetArea, target.focused_pane(), title, terminal)
+        target.show()
+
+        left = list(self.dock_manager.dockWidgetsMap().values())
+        if left:
+            # Where to go on when the user comes back.
+            shown = [pane for pane in left if pane.isCurrentTab()]
+            nearest = next((pane for pane in shown if pane.dockAreaWidget() is area), shown[0])
+            self._last_focused = nearest.objectName()
+            nearest.widget().focus_terminal()
+        else:
+            self.close()
+        self.manager.bring_to_front(target)
+        terminal.focus_terminal()
 
     def _on_close_requested(self, dock: ads.CDockWidget) -> None:
         """Called when the user closes the pane. Those closed together, like the other
@@ -326,6 +345,11 @@ class MainWindow(CustomTitleBarWindow):
         titles = {dock.windowTitle() for dock in docks if dock is not own}
         names = (profile.name if n == 1 else f"{profile.name} ({n})" for n in count(1))
         return next(name for name in names if name not in titles)
+
+    def _title_from_elsewhere(self, title: str, profile: ShellProfile) -> str:
+        """The title for a pane that had this one before: automatic ones are numbered
+        anew."""
+        return self._unused_title(profile) if is_automatic(title, profile.name) else title
 
     def rename_pane(self, dock: ads.CDockWidget | None) -> None:
         if dock is None:
@@ -400,22 +424,38 @@ class MainWindow(CustomTitleBarWindow):
         rename = QAction(tr("Rename tab..."), menu)
         rename.triggered.connect(lambda: self.rename_pane(tab.dockWidget()))
         menu.insertAction(first, rename)
+        menu.insertMenu(first, self._create_move_menu(tab.dockWidget(), menu))
         menu.insertSeparator(first)
         return menu
 
-    def _create_pane(
-        self,
-        pane_id: str,
-        title: str,
-        profile: ShellProfile,
-        cwd: str | None = None,
-        command: str | None = None,
-    ) -> ads.CDockWidget:
+    def _create_move_menu(self, dock: ads.CDockWidget, parent: QMenu) -> QMenu:
+        """The windows to move the pane to, the one used last first."""
+        menu = QMenu(tr("Move to another window"), parent)
+        others = [window for window in reversed(self.manager.windows) if window is not self]
+        for window in others:
+            name = window.shown_name or describe([window.state({})])
+            action = menu.addAction(name.replace("&", "&&"))
+            action.triggered.connect(lambda *_, to=window: self.move_pane(dock, to))
+        menu.addSeparator()
+        new = menu.addAction(tr("New window"))
+        new.triggered.connect(lambda: self.move_pane(dock))
+        new.setEnabled(len(self.terminals()) > 1)  # Else it would only replace this one.
+        menu.setEnabled(bool(others) or new.isEnabled())
+        return menu
+
+    def _start_terminal(
+        self, profile: ShellProfile, cwd: str | None = None, command: str | None = None
+    ) -> TerminalWidget:
         terminal = self.manager.take_terminal()
         terminal.run(profile, cwd, command)
+        return terminal
+
+    def _create_dock(
+        self, pane_id: str, title: str, terminal: TerminalWidget
+    ) -> ads.CDockWidget:
         dock = ads.CDockWidget(self.dock_manager, title)
         dock.setObjectName(pane_id)
-        dock.setIcon(theme.shell_icon(profile))
+        dock.setIcon(theme.shell_icon(terminal.profile))
         dock.setWidget(terminal, ads.CDockWidget.ForceNoScrollArea)
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
         dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
@@ -458,7 +498,8 @@ class MainWindow(CustomTitleBarWindow):
         self.restoreGeometry(saved.geometry)
         for pane in saved.panes:
             profile = self.manager.profiles.find(pane.profile)
-            dock = self._create_pane(pane.id, pane.title, profile, pane.cwd, pane.command)
+            terminal = self._start_terminal(profile, pane.cwd, pane.command)
+            dock = self._create_dock(pane.id, pane.title, terminal)
             self.dock_manager.addDockWidget(ads.RightDockWidgetArea, dock)
         # On failure the panes simply stay side by side as added above.
         if not self.dock_manager.restoreState(saved.dock_state):

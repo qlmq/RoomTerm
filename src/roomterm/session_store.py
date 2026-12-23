@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
+from roomterm.i18n import tr
 from roomterm.json_files import set_aside, write_json
 
 FORMAT_VERSION = 2  # 1 had a single window's keys at the top level.
+
+_NAMES_SHOWN = 3
 
 
 @dataclass(frozen=True)
@@ -88,3 +92,26 @@ def window_from_json(data: dict) -> SavedWindow:
         slot=int(data.get("slot", 0)),
         name=str(data.get("name", "")),
     )
+
+
+def describe(windows: list[SavedWindow]) -> str:
+    """A name for windows without one, made of the names of its windows or, for those
+    without, of their panes."""
+    names: dict[str, None] = {}
+    for window in windows:
+        found = [window.name] if window.name else map(_pane_name, window.panes)
+        names |= dict.fromkeys(found)
+    shown = ", ".join(list(names)[:_NAMES_SHOWN])
+    return f"{shown}, ..." if len(names) > _NAMES_SHOWN else shown or tr("Empty window")
+
+
+def _pane_name(pane: SavedPane) -> str:
+    """The tab's name if the user chose it, or else the folder where that tells more."""
+    if is_automatic(pane.title, pane.profile) and pane.cwd and pane.cwd != str(Path.home()):
+        return PureWindowsPath(pane.cwd).name or pane.cwd
+    return pane.title
+
+
+def is_automatic(title: str, profile: str) -> bool:
+    """Whether a tab with this shell got the title without the user choosing it."""
+    return bool(re.fullmatch(re.escape(profile) + r"( \(\d+\))?", title))
