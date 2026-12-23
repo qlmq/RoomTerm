@@ -9,6 +9,7 @@ from roomterm import paths
 from roomterm.json_files import set_aside, write_json
 
 DEFAULT_SHELL = "default_shell"  # Profile name.
+NEW_TAB_USES_DEFAULT = "new_tab_uses_default_shell"  # Not that of the current pane.
 SHELL_ORDER = "shell_order"  # Profile names; shells not listed come last.
 HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
 

@@ -11,7 +11,7 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from roomterm import elevation, settings, shortcuts, theme
+from roomterm import clicks, elevation, settings, shortcuts, theme
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions
 from roomterm.i18n import tr
@@ -55,6 +55,7 @@ class WindowManager(QObject):
         self._quitting = False
         _configure_docking()
         self.shortcuts = shortcuts.load()
+        self.clicks = clicks.load()
         # The next pane's terminal, made in advance: that can take longer than starting
         # the shell. Not right away, to leave the computer to the pane just opened.
         self._spare: TerminalWidget | None = None
@@ -156,9 +157,7 @@ class WindowManager(QObject):
         come to the front if they are open already."""
         is_named = session.kind == NAMED
         opened = {w.slot: w for w in self.windows if is_named and w.session == session.id}
-        # The same conversation must not run twice.
-        running = {pane.command for state in self.states() for pane in state.panes}
-        running -= {None, "claude"}
+        running = self.running_conversations()
         for slot, state in enumerate(session.windows):
             window = opened.get(slot)
             if window is None:
@@ -169,6 +168,12 @@ class WindowManager(QObject):
                 link = session.id if is_named else None
                 window = self._reopen(replace(state, panes=panes, session=link, slot=slot))
             self.bring_to_front(window)
+
+    def running_conversations(self) -> set[str]:
+        """The commands that must not be typed again: each would run a conversation
+        twice."""
+        running = {pane.command for state in self.states() for pane in state.panes}
+        return running - {None, "claude"}
 
     def name_window(self, window: MainWindow, name: str) -> None:
         """Keep the window as a named session that follows its changes."""
@@ -352,6 +357,7 @@ class WindowManager(QObject):
         profiles = replace(self.profiles, default=self.profiles.find(default))
         self.profiles = profiles.in_chosen_order()
         self.update_shell_buttons()
+        self.clicks = clicks.load()
         self.shortcuts = shortcuts.load()
         for window in self.windows:
             window.show_shortcuts(self.shortcuts)

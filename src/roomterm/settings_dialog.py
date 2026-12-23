@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from roomterm import i18n, settings, shortcuts, theme
+from roomterm import clicks, i18n, settings, shortcuts, theme
 from roomterm.appearance import (
     COLOR_SCHEMES,
     MAX_FONT_SIZE,
@@ -264,6 +264,11 @@ class ShellsPage(SettingsPage):
         super().__init__()
         self.title = tr("Shells")
         self.default = QComboBox()
+        self.new_tab = QComboBox()
+        self.new_tab.addItem(tr("Same shell as the current pane"), False)
+        self.new_tab.addItem(tr("Default shell"), True)
+        uses_default = settings.get(settings.NEW_TAB_USES_DEFAULT, False)
+        self.new_tab.setCurrentIndex(self.new_tab.findData(uses_default))
         self.toolbar = QListWidget()
         self.toolbar.setIconSize(QSize(16, 16))
         self.toolbar.setDragDropMode(QListWidget.DragDropMode.InternalMove)
@@ -285,8 +290,9 @@ class ShellsPage(SettingsPage):
         layout.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
         form.addRow(tr("Default shell"), self.default)
+        form.addRow(tr("New tab"), self.new_tab)
         layout.addLayout(form)
-        layout.addWidget(_note(tr("Used when no pane is open. Otherwise new tabs and splits "
+        layout.addWidget(_note(tr("The default shell is also used when no pane is open. Splits "
                                   "use the shell of the current pane.")))  # fmt: skip
         layout.addSpacing(12)
         layout.addWidget(QLabel(tr("Show in the toolbar")))
@@ -303,6 +309,7 @@ class ShellsPage(SettingsPage):
         hidden += [i.text() for i in items if i.checkState() == Qt.CheckState.Unchecked]
         return {
             settings.DEFAULT_SHELL: self.default.currentText(),
+            settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
             settings.SHELL_ORDER: order,
             settings.HIDDEN_SHELLS: hidden,
         }
@@ -367,6 +374,33 @@ class ShortcutsPage(SettingsPage):
         return shortcuts.to_settings(self._keys)
 
 
+class MousePage(SettingsPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = tr("Mouse")
+        chosen, texts = clicks.load(), clicks.action_texts()
+        self.actions: dict[str, QComboBox] = {}
+        form = QFormLayout()
+        for click in clicks.clicks():
+            box = self.actions[click.id] = QComboBox()
+            for action in click.actions:
+                box.addItem(texts[action], action)
+            box.setCurrentIndex(box.findData(chosen[click.id]))
+            form.addRow(click.text, _row(box))
+        width = max(box.sizeHint().width() for box in self.actions.values())
+        for box in self.actions.values():
+            box.setMinimumWidth(width)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(form)
+        layout.addWidget(_note(tr("Beside the tabs is the free part of a tab bar. In a window "
+                                  "without panes, it is the whole window.")))  # fmt: skip
+        layout.addStretch(1)
+
+    def values(self) -> dict[str, Any]:
+        return clicks.to_settings({c: box.currentData() for c, box in self.actions.items()})
+
+
 class SettingsDialog(QDialog):
     # An Appearance to be shown until the dialog closes; it is not saved yet.
     style_chosen = Signal(object)
@@ -391,6 +425,7 @@ class SettingsDialog(QDialog):
             terminal,
             ShellsPage(profiles),
             ShortcutsPage(),
+            MousePage(),
         ]
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")

@@ -29,6 +29,7 @@ def commands() -> list[Command]:
         Command("split_right", tr("Split right"), "Ctrl+Shift+D"),
         Command("split_down", tr("Split down"), "Ctrl+Shift+E"),
         Command("close_pane", tr("Close pane"), "Ctrl+Shift+W"),
+        Command("reopen_pane", tr("Reopen closed tab")),
         Command("rename_tab", tr("Rename tab...")),
         Command("new_window", tr("New window")),
         Command("rename_window", tr("Rename window...")),

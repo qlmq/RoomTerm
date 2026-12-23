@@ -29,15 +29,16 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 
 | Action | Default keys |
 |---|---|
-| New tab (same shell as the current pane) | Ctrl+Shift+T |
+| New tab | Ctrl+Shift+T, or double-click the free part of a tab bar |
 | Split right | Ctrl+Shift+D |
 | Split down | Ctrl+Shift+E |
-| Close pane (ends its shell) | Ctrl+Shift+W |
+| Close pane (ends its shell) | Ctrl+Shift+W, or middle-click its tab |
+| Reopen closed tab | Middle-click the free part of a tab bar |
 | Settings | Ctrl+, |
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
 
-All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, reopening a window as administrator, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
+All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to reopening a closed tab, renaming a tab or window, opening a new window, the session manager, reopening a window as administrator, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
 
 Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
 
@@ -55,6 +56,10 @@ Claude Code, and other programs that ask for it, can tell Shift+Enter and Ctrl+E
   ]
 }
 ```
+
+Middle-clicking the free part of a tab bar again reopens the tab closed before that, up to 20 for each window. A reopened tab has its name, shell, folder and Claude Code conversation, but the shell is started anew. In a window without panes, double-click and middle-click work anywhere.
+
+What a double-click and a middle-click do, on a tab and on the free part of a tab bar, can be changed on the "Mouse" page of the settings.
 
 Drag a tab to move it, to group it with other tabs, or to detach it. The tab's context menu can detach it as well.
 
@@ -74,7 +79,7 @@ The title bar has a button for each shell found on your computer: PowerShell, Po
 - Alt+click: open in a split to the right
 - Right-click: choose how to open it, also as administrator, or hide it from the toolbar
 
-The split buttons use the same shell as the current pane. The default shell, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
+New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That, the default shell itself, the shells shown in the toolbar and their order (drag them) can be changed on the "Shells" page of the settings.
 
 Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd` and `env` are optional.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from ctypes import wintypes
 from functools import partial
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import PySide6QtAds as ads
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -18,11 +19,12 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QMenu,
     QMessageBox,
+    QWidget,
 )
 
 from roomterm import elevation, settings, theme
 from roomterm.appearance import Appearance
-from roomterm.claude_sessions import ClaudeSession
+from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
 from roomterm.native_frame import CustomTitleBarWindow, set_caption_color
 from roomterm.profiles import ShellProfile
@@ -34,6 +36,8 @@ from roomterm.terminal_widget import TerminalWidget
 if TYPE_CHECKING:
     from roomterm.window_manager import WindowManager
 
+MAX_CLOSED_PANES = 20
+
 
 class MainWindow(CustomTitleBarWindow):
     def __init__(self, manager: WindowManager) -> None:
@@ -42,6 +46,7 @@ class MainWindow(CustomTitleBarWindow):
         self._closing = False
         self.is_handed_over = False  # To a window of the administrator.
         self._last_focused = ""
+        self._closed_panes: list[SavedPane] = []  # The one closed last comes last.
         self.session: str | None = None  # The named session it belongs to.
         self.slot = 0
         self._session_name = ""
@@ -53,12 +58,17 @@ class MainWindow(CustomTitleBarWindow):
         self.dock_manager = ads.CDockManager(self)
         self.dock_manager.focusedDockWidgetChanged.connect(self._on_focus_changed)
         self.dock_manager.floatingWidgetCreated.connect(self._on_floating_created)
+        self.dock_manager.installEventFilter(self)
+        self.dock_manager.dockAreaCreated.connect(
+            lambda area: area.titleBar().installEventFilter(self)
+        )
 
         handlers = {
             "new_tab": lambda: self.add_pane(ads.CenterDockWidgetArea),
             "split_right": lambda: self.add_pane(ads.RightDockWidgetArea),
             "split_down": lambda: self.add_pane(ads.BottomDockWidgetArea),
             "close_pane": self.close_current_pane,
+            "reopen_pane": lambda: self.reopen_pane(),
             "rename_tab": lambda: self.rename_pane(self.focused_pane()),
             "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
@@ -215,23 +225,68 @@ class MainWindow(CustomTitleBarWindow):
         return self.dock_manager.findDockWidget(self._last_focused)
 
     def add_pane(
-        self, area: ads.DockWidgetArea, profile: ShellProfile | None = None
+        self,
+        area: ads.DockWidgetArea,
+        profile: ShellProfile | None = None,
+        beside: ads.CDockAreaWidget | None = None,
     ) -> ads.CDockWidget:
-        """Open a pane next to the focused one, or as a tab for the center area.
+        """Open a pane next to the current one, or as a tab for the center area. The
+        current one is the focused pane, or the one shown in `beside`.
 
-        Without a `profile`, it runs the same shell as the focused pane.
+        Without a `profile`, it runs the same shell as the current pane, or for a tab the
+        default one if the settings say so.
         """
-        current = self.focused_pane()
+        current = beside.currentDockWidget() if beside else self.focused_pane()
         if profile is None:
-            profile = current.widget().profile if current else self.manager.profiles.default
+            is_tab = area == ads.CenterDockWidgetArea
+            if current and not (is_tab and settings.get(settings.NEW_TAB_USES_DEFAULT, False)):
+                profile = current.widget().profile
+            else:
+                profile = self.manager.profiles.default
+        return self._insert_pane(area, current, self._unused_title(profile), profile)
+
+    def _insert_pane(
+        self,
+        area: ads.DockWidgetArea,
+        current: ads.CDockWidget | None,
+        title: str,
+        profile: ShellProfile,
+        cwd: str | None = None,
+        command: str | None = None,
+    ) -> ads.CDockWidget:
         used = self.dock_manager.dockWidgetsMap()
         number = next(n for n in count(1) if f"pane-{n}" not in used)
-        dock = self._create_pane(f"pane-{number}", self._unused_title(profile), profile)
+        dock = self._create_pane(f"pane-{number}", title, profile, cwd, command)
         self.dock_manager.addDockWidget(
             area, dock, current.dockAreaWidget() if current else None
         )
         dock.widget().focus_terminal()
         return dock
+
+    def reopen_pane(self, beside: ads.CDockAreaWidget | None = None) -> None:
+        """Open the pane closed last again, with a new shell, as a tab next to the
+        current one (as in `add_pane`)."""
+        if not self._closed_panes:
+            return
+        pane = self._closed_panes.pop()
+        profile = self.manager.profiles.find(pane.profile)
+        title, command = pane.title, pane.command
+        if re.fullmatch(re.escape(profile.name) + r"( \(\d+\))?", title):
+            title = self._unused_title(profile)
+        if command in self.manager.running_conversations():
+            command = None
+        current = beside.currentDockWidget() if beside else self.focused_pane()
+        self._insert_pane(
+            ads.CenterDockWidgetArea, current, title, profile, pane.cwd, command
+        )
+
+    def _on_pane_closed(self, dock: ads.CDockWidget) -> None:
+        """Called when the pane is gone from the layout, with its shell still there."""
+        terminal = dock.widget()
+        pid = terminal.session.pid
+        self._closed_panes.append(self._saved_pane(dock, find_sessions({pid}) if pid else {}))
+        del self._closed_panes[:-MAX_CLOSED_PANES]
+        terminal.shutdown()
 
     def _unused_title(self, profile: ShellProfile, own: ads.CDockWidget | None = None) -> str:
         """The automatic title for a pane; `own` is the pane if it exists already."""
@@ -253,17 +308,48 @@ class MainWindow(CustomTitleBarWindow):
             dock.setWindowTitle(title)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Sees the events of the tabs."""
-        if event.type() == QEvent.Type.MouseButtonDblClick:
-            if event.button() == Qt.MouseButton.LeftButton:
-                self.rename_pane(watched.dockWidget())
-            return True  # The library would detach the tab.
-        if event.type() == QEvent.Type.ContextMenu:
+        """Sees the events of the tabs, of the bars they are on, and of the docking area."""
+        click = _click(watched, event)
+        if not isinstance(watched, ads.CDockWidgetTab):
+            if click and self._on_bar_clicked(watched, event, click):
+                return True
+        elif click:
+            self._on_tab_clicked(watched.dockWidget(), click)
+            return True  # The library would detach the tab after a double click.
+        elif event.type() == QEvent.Type.ContextMenu:
             self._create_tab_menu(watched).popup(event.globalPos())
             return True
-        if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+        elif event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self._show_close_button(watched, event.type() == QEvent.Type.Enter)
         return super().eventFilter(watched, event)
+
+    def _on_tab_clicked(self, dock: ads.CDockWidget, click: str) -> None:
+        match self.manager.clicks[f"tab_{click}"]:
+            case "rename":
+                self.rename_pane(dock)
+            case "close":
+                dock.closeDockWidget()
+            case "detach":
+                dock.setFloating()
+
+    def _on_bar_clicked(self, watched: QWidget, event: QMouseEvent, click: str) -> bool:
+        """Handle a click beside the tabs, or anywhere in a window without panes. False
+        if it was somewhere else."""
+        if isinstance(watched.childAt(event.position().toPoint()), QAbstractButton):
+            return False
+        area = None
+        if isinstance(watched, ads.CDockAreaTitleBar):
+            area = watched.dockAreaWidget()
+        elif self.dock_manager.dockWidgetsMap():
+            return False
+        match self.manager.clicks[f"bar_{click}"]:
+            case "new_tab":
+                self.add_pane(ads.CenterDockWidgetArea, beside=area)
+            case "reopen":
+                self.reopen_pane(beside=area)
+            case "detach_all" if area:
+                area.setFloating()
+        return True
 
     def _show_close_button(self, tab: ads.CDockWidgetTab, is_hovered: bool) -> None:
         """Show or hide it for the mode "hover"; the library does the others."""
@@ -302,7 +388,7 @@ class MainWindow(CustomTitleBarWindow):
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
         dock.tabWidget().installEventFilter(self)
         self._show_close_button(dock.tabWidget(), False)
-        dock.closed.connect(terminal.shutdown)
+        dock.closed.connect(partial(self._on_pane_closed, dock))
         terminal.finished.connect(lambda code: code == 0 and dock.closeDockWidget())
         return dock
 
@@ -356,24 +442,26 @@ class MainWindow(CustomTitleBarWindow):
     def state(self, claude: dict[int, ClaudeSession]) -> SavedWindow:
         """What to save; `claude` has the sessions running in the shells, by process ID."""
         focused = self.focused_pane()
-        panes = []
-        for pane_id, dock in self.dock_manager.dockWidgetsMap().items():
-            terminal = dock.widget()
-            if session := claude.get(terminal.session.pid):
-                cwd, command = session.cwd, session.command
-            else:
-                cwd, command = terminal.cwd, terminal.pending_command()
-            name = terminal.profile.name
-            panes.append(SavedPane(pane_id, dock.windowTitle(), name, cwd, command))
+        docks = self.dock_manager.dockWidgetsMap().values()
         return SavedWindow(
             geometry=self.saveGeometry().data(),
             dock_state=self.dock_manager.saveState().data(),
-            panes=panes,
+            panes=[self._saved_pane(dock, claude) for dock in docks],
             focused=focused.objectName() if focused else None,
             session=self.session,
             slot=self.slot,
             name=self.name,
         )
+
+    @staticmethod
+    def _saved_pane(dock: ads.CDockWidget, claude: dict[int, ClaudeSession]) -> SavedPane:
+        terminal = dock.widget()
+        if session := claude.get(terminal.session.pid):
+            cwd, command = session.cwd, session.command
+        else:
+            cwd, command = terminal.cwd, terminal.pending_command()
+        name = terminal.profile.name
+        return SavedPane(dock.objectName(), dock.windowTitle(), name, cwd, command)
 
     def close_current_pane(self) -> None:
         if current := self.focused_pane():
@@ -407,6 +495,18 @@ class MainWindow(CustomTitleBarWindow):
         # Also closes floating windows, which would keep the app running.
         self.dock_manager.deleteLater()
         super().closeEvent(event)
+
+
+def _click(widget: QWidget, event: QEvent) -> str:
+    """Which click with an action of its own this is, if any: "double" or "middle"."""
+    is_double = event.type() == QEvent.Type.MouseButtonDblClick
+    if not is_double and event.type() != QEvent.Type.MouseButtonRelease:
+        return ""
+    if not widget.rect().contains(event.position().toPoint()):
+        return ""  # Released somewhere else.
+    if is_double:
+        return "double" if event.button() == Qt.MouseButton.LeftButton else ""
+    return "middle" if event.button() == Qt.MouseButton.MiddleButton else ""
 
 
 def _elevated_title(title: str) -> str:
