@@ -8,21 +8,15 @@ import sys
 from roomterm.paths import DATA_DIR, SESSION_FILE
 from roomterm.single_instance import SingleInstance
 
-# Chromium slows timers in hidden pages, which would stall programs whose
-# output goes to a background tab. Must be set before WebEngine starts.
-_CHROMIUM_FLAGS = "--disable-background-timer-throttling --disable-renderer-backgrounding"
+# How long one thread may keep the others waiting. The default of 5 ms lets drawing hold
+# up the thread that reads the shell's output.
+_SWITCH_INTERVAL_S = 0.0002
 
 
 def configure_qt() -> None:
     """Process-wide Qt settings; call before creating the QApplication."""
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
-        filter(None, (os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS"), _CHROMIUM_FLAGS))
-    )
-
     from PySide6.QtCore import QCoreApplication, Qt
 
-    # Qt would otherwise create a shader cache folder under %LOCALAPPDATA%.
-    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DisableShaderDiskCache)
     # Dragging a pane turns the dock area into a native window. By default its
     # siblings follow, and as a native window of its own the title bar would no
     # longer move the main window.
@@ -37,6 +31,7 @@ def main() -> int:
     instance = SingleInstance(DATA_DIR)
     if not instance.claim():
         return 0
+    sys.setswitchinterval(_SWITCH_INTERVAL_S)
     configure_qt()
 
     import PySide6QtAds as ads

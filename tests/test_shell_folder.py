@@ -33,7 +33,7 @@ def test_folder_is_restored(shell, tmp_path):
     assert manager.restore()
     terminal = manager.windows[0].terminals()[0]
     told = []
-    terminal._host.folder_received.connect(told.append)
+    terminal.folder_told.connect(told.append)
     assert wait_until(lambda: told)
     assert reported_folder(told[0]) == str(folder)
     manager.quit()
@@ -48,9 +48,9 @@ def test_other_sequences_and_network_folders_are_ignored(tmp_path):
     window.show()
     assert wait_until(lambda: terminal.cwd)
     before, told = terminal.cwd, []
-    terminal._host.folder_received.connect(told.append)
+    terminal.folder_told.connect(told.append)
     for sequence in ("4;1;50", "9;\\\\server\\share", "9;", "9;\"C:\\Windows\""):
-        terminal._host.output.emit(f"\x1b]9;{sequence}\x1b\\")
+        terminal.feed(f"\x1b]9;{sequence}\x1b\\")
         if sequence.startswith("9;\\"):
             assert wait_until(lambda: told)
             assert terminal.cwd == before

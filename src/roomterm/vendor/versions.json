@@ -1,0 +1,7 @@
+{
+  "libghostty-vt": {
+    "version": "1.1.0",
+    "source": "https://release.files.ghostty.org/libghostty-vt/1.1.0/ghostty-vt-1.1.0-x86_64-windows-gnu.zip",
+    "sha256": "60682358c929102311e06f73581359bbf2f14deeb6aa146ceb56d013755a2d7c"
+  }
+}

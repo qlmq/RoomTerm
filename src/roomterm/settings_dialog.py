@@ -55,9 +55,6 @@ STYLE_DELAY_MS = 80
 
 # What PowerShell and common tools look like: prompt, colored output, all 16 colors.
 _PREVIEW_TEXT = (
-    # Leaving the alternate screen makes xterm.js draw the cursor, which it otherwise
-    # does only once the terminal has had the focus.
-    "\x1b[?1049l"
     "PS C:\\Dev> \x1b[93mgit\x1b[0m log \x1b[90m--oneline\x1b[0m\r\n"
     "\x1b[33m1a2b3c4 (\x1b[96mHEAD -> \x1b[92mmain\x1b[33m)\x1b[0m Add colors\r\n"
     "\x1b[32m+ added\x1b[0m  \x1b[31m- removed\x1b[0m  \x1b[34mfolder\x1b[0m\r\n"
@@ -409,7 +406,6 @@ class SettingsDialog(QDialog):
         layout.setSpacing(0)
         layout.addWidget(self.sidebar)
         layout.addLayout(content, 1)
-        # Last: Qt makes a new native window when the preview's web view is added.
         self._color_caption()
 
     def _color_caption(self) -> None:

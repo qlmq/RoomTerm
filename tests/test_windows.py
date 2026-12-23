@@ -112,7 +112,7 @@ def test_each_window_has_its_own_focus_and_shortcuts(two):
         assert other.focused_pane().dockManager() is other.dock_manager
         assert two.windows[-1] is window
         before, elsewhere = len(window.terminals()), len(other.terminals())
-        target = window.focused_pane().widget().focusProxy()
+        target = window.focused_pane().widget()
         QTest.keyClick(target, Qt.Key.Key_T, CTRL_SHIFT)
         assert wait_until(lambda: len(window.terminals()) == before + 1)
         assert len(other.terminals()) == elsewhere
@@ -131,7 +131,7 @@ def test_shortcuts_work_in_restored_floating_pane(two, start):
     assert dock.isFloating()
     window._activate_pane(dock)
     assert wait_until(lambda: window.focused_pane() is dock)
-    QTest.keyClick(dock.widget().focusProxy(), Qt.Key.Key_T, CTRL_SHIFT)
+    QTest.keyClick(dock.widget(), Qt.Key.Key_T, CTRL_SHIFT)
     assert wait_until(lambda: len(window.terminals()) == 3)
 
 

@@ -1,7 +1,7 @@
 """Has the shells tell their current folder, by an invisible sequence in the prompt.
 
-It is the one Windows Terminal uses, `ESC ] 9 ; 9 ; <path> ESC \\`, handled in
-web/terminal.js. The shells are only started differently: none of their files change.
+It is the one Windows Terminal uses, `ESC ] 9 ; 9 ; <path> ESC \\`, handled by
+TerminalWidget. The shells are only started differently: none of their files change.
 """
 
 from __future__ import annotations

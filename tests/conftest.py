@@ -1,5 +1,4 @@
 import pytest
-from PySide6 import QtWebEngineWidgets  # noqa: F401  Must precede QApplication.
 from PySide6.QtWidgets import QApplication
 
 from roomterm.app import configure_qt

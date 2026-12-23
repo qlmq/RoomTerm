@@ -94,7 +94,7 @@ def test_tool_buttons_and_shortcuts_open_panes(window):
     window._activate_pane(dock)
     assert wait_until(lambda: window.focused_pane() is dock)
     modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-    QTest.keyClick(dock.widget().focusProxy(), Qt.Key.Key_T, modifiers)
+    QTest.keyClick(dock.widget(), Qt.Key.Key_T, modifiers)
     assert wait_until(lambda: len(window.terminals()) == 3)
 
 

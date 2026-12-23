@@ -27,14 +27,14 @@ def window():
 
 def press(terminal, text):
     keys = QKeySequence(text)[0]
-    QTest.keyClick(terminal.focusProxy(), keys.key(), keys.keyboardModifiers())
+    QTest.keyClick(terminal, keys.key(), keys.keyboardModifiers())
     pause(150)
 
 
 def record_input(terminal):
     typed = []
     # Not the reports of getting and losing the focus.
-    terminal._host.input_received.connect(
+    terminal.typed.connect(
         lambda text: text in ("\x1b[I", "\x1b[O") or typed.append(text)
     )
     return typed
@@ -70,7 +70,8 @@ def test_changed_keys_work_and_do_not_reach_the_shell(window, keys):
 def test_unassigned_keys_still_reach_the_shell(window):
     typed = record_input(window.terminals()[0])
     press(window.terminals()[0], "Ctrl+A")
-    assert typed == ["\x01"]
+    (keys,) = typed
+    assert keys.startswith("\x1b[65;")  # The virtual key, as the console asks for.
 
 
 def test_unusable_saved_keys_are_ignored():
@@ -108,7 +109,9 @@ def test_enter_with_modifiers_reaches_programs_that_know_it(window):
     terminal = window.terminals()[0]
     typed = record_input(terminal)
     # The shell would answer with a new prompt.
-    terminal._host.input_received.disconnect(terminal.session.write)
+    terminal.typed.disconnect(terminal.session.write)
+    # Like an older console. Others ask for the keys themselves, which are longer.
+    terminal.feed("\x1b[?9001l")
 
     def press_all():
         typed.clear()
@@ -118,10 +121,10 @@ def test_enter_with_modifiers_reaches_programs_that_know_it(window):
 
     plain = ["\r", "\r", "\r", "\x1b\r"]
     assert press_all() == plain
-    terminal._host.output.emit("\x1b[?u")  # What such a program asks when it starts.
+    terminal.feed("\x1b[?u")  # What such a program asks when it starts.
     pause(100)
     assert press_all() == ["\r", "\x1b[13;2u", "\x1b[13;5u", "\x1b\r"]
     # The prompt of the shell.
-    terminal._host.output.emit("\x1b]9;9;C:\\Windows\x1b\\")
+    terminal.feed("\x1b]9;9;C:\\Windows\x1b\\")
     assert wait_until(lambda: terminal.cwd == "C:\\Windows")
     assert press_all() == plain

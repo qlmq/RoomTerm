@@ -36,20 +36,12 @@ def window():
     pause(200)
 
 
-def evaluate(view, script):
-    results = []
-    view.page().runJavaScript(script, 0, results.append)
-    assert wait_until(lambda: results)
-    return results[0]
-
-
 def shown(view):
-    """The background, font size and cursor xterm.js uses; "" while it loads."""
-    return evaluate(view, """(() => {
-      if (!window.roomterm) return "";
-      const { theme, fontSize, cursorStyle, cursorBlink } = roomterm.term.options;
-      return [theme.background, fontSize, cursorStyle, cursorBlink].join(" ");
-    })()""")
+    """The background that is drawn, and the font size and the cursor in use."""
+    background = view.grab().toImage().pixelColor(view.width() // 2, view.height() - 2)
+    size = view._fonts[0].pointSizeF() / view.devicePixelRatioF()
+    cursor = view.terminal.cursor
+    return f"{background.name()} {size:g} {cursor.style} {cursor.is_blinking}"
 
 
 def choose_scheme(page, name):
@@ -97,10 +89,12 @@ def test_font_list_has_no_duplicates_or_bitmap_fonts():
 
 def test_page_previews_and_ok_applies_to_open_panes(window):
     terminal = window.add_pane(ads.CenterDockWidgetArea).widget()
-    default = "#0c0c0c 16 block true"
+    default = "#0c0c0c 12 block True"
     assert wait_until(lambda: shown(terminal) == default)
 
     dialog = SettingsDialog(window, window.manager.profiles)
+    dialog.show()
+    dialog.sidebar.setCurrentRow(1)
     page = dialog.pages[1]
     assert page.appearance() == Appearance()
     assert wait_until(lambda: shown(page.preview) == default)
@@ -108,7 +102,7 @@ def test_page_previews_and_ok_applies_to_open_panes(window):
     page.font_size.setValue(15)
     page.cursor_style.setCurrentText("Underline")
     page.cursor_blink.setChecked(False)
-    changed = "#fdf6e3 20 underline false"
+    changed = "#fdf6e3 15 underline False"
     assert wait_until(lambda: shown(page.preview) == changed)
     assert shown(terminal) == default
 
@@ -178,24 +172,6 @@ def test_rows_of_the_settings_lists_do_not_overlap(window):
             rows = [view.visualItemRect(view.item(row)) for row in range(view.count())]
             assert all(a.bottom() < b.top() for a, b in zip(rows, rows[1:])), (name, index)
         dialog.reject()
-
-
-def test_idle_terminal_is_drawn_again_after_a_change(window):
-    """What is drawn right at the change does not always reach the screen."""
-    settings.update({"cursor_blink": False})  # It would draw by itself.
-    window.manager.apply_settings()
-    terminal = window.add_pane(ads.CenterDockWidgetArea).widget()
-    assert wait_until(lambda: shown(terminal).endswith("false"))
-    pause(1500)  # For the prompt.
-    evaluate(terminal, """(() => {
-      window.draws = [];
-      roomterm.term.onRender(() => draws.push(performance.now()));
-      return true;
-    })()""")
-    settings.update({"color_scheme": "Nord"})
-    window.manager.apply_settings()
-    pause(600)
-    assert evaluate(terminal, "draws.length > 1 && draws.at(-1) - draws[0] > 50")
 
 
 def tab_font(dock):

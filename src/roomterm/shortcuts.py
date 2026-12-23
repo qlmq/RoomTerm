@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 
 from roomterm import settings
@@ -13,7 +12,7 @@ from roomterm.i18n import tr
 
 SETTING = "shortcuts"  # Command ID -> keys, for those that differ from the default.
 
-# Handled in web/terminal.js.
+# Handled by TerminalView.
 _COPY_AND_PASTE = ("Ctrl+C", "Ctrl+V", "Ctrl+Shift+C", "Ctrl+Shift+V", "Shift+Ins")
 
 
@@ -77,26 +76,3 @@ def to_settings(keys: dict[str, QKeySequence]) -> dict[str, dict[str, str]]:
         if keys[command.id] != QKeySequence(command.default)
     }
     return {SETTING: changed}
-
-
-class ShortcutFilter(QObject):
-    """Installed on a terminal, keeps it from claiming the keys of the commands.
-
-    A web view takes some for itself, such as Ctrl+A, before Qt looks for shortcuts.
-    """
-
-    def __init__(self, parent: QObject) -> None:
-        super().__init__(parent)
-        self._keys: set[int] = set()
-
-    def set_keys(self, keys: Iterable[QKeySequence]) -> None:
-        self._keys = {each[0].toCombined() for each in keys if not each.isEmpty()}
-
-    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:
-        if (
-            event.type() == QEvent.Type.ShortcutOverride
-            and event.keyCombination().toCombined() in self._keys
-        ):
-            event.ignore()
-            return True
-        return False

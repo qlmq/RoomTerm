@@ -35,7 +35,7 @@ MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
 MAX_TAB_FONT_SIZE = 24
 MIN_TAB_HEIGHT, MAX_TAB_HEIGHT = 22, 60  # The close button needs 22.
 CLOSE_BUTTON_MODES = ("always", "hover", "never")
-CURSOR_STYLES = ("block", "bar", "underline")  # xterm.js names.
+CURSOR_STYLES = ("block", "bar", "underline")
 
 # Used for what the chosen font lacks, such as Japanese, or if it is not installed.
 _FALLBACK_FONTS = ("Cascadia Mono", "Consolas", "BIZ UDGothic", "MS Gothic")
@@ -72,10 +72,6 @@ class Appearance:
     cursor_blink: bool = True
     tabs: TabStyle = TabStyle()
 
-    @property
-    def background(self) -> str:
-        return COLOR_SCHEMES[self.color_scheme]["background"]
-
     def to_settings(self) -> dict[str, Any]:
         """Without those of the tabs, which have their own."""
         return {
@@ -86,16 +82,10 @@ class Appearance:
             CURSOR_BLINK: self.cursor_blink,
         }
 
-    def to_json(self) -> str:
-        """What terminal.js needs."""
-        families = dict.fromkeys((self.font_family, *_FALLBACK_FONTS))
-        return json.dumps({
-            "fontFamily": ", ".join([*map(json.dumps, families), "monospace"]),
-            "fontSize": self.font_size * 96 / 72,  # CSS pixels.
-            "cursorStyle": self.cursor_style,
-            "cursorBlink": self.cursor_blink,
-            "colors": COLOR_SCHEMES[self.color_scheme],
-        })  # fmt: skip
+    @property
+    def font_families(self) -> list[str]:
+        """The chosen font, and those for the characters it lacks."""
+        return list(dict.fromkeys((self.font_family, *_FALLBACK_FONTS)))
 
 
 def load_appearance() -> Appearance:
@@ -133,7 +123,7 @@ def is_dark(scheme: str) -> bool:
 
 
 def monospaced_families() -> list[str]:
-    """Fixed-width fonts, without bitmap fonts, which the web view cannot show."""
+    """Fixed-width fonts, without bitmap fonts, which have few sizes."""
     return _scalable_families(QFontDatabase.isFixedPitch)
 
 

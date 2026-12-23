@@ -46,8 +46,6 @@ class WindowManager(QObject):
         self._quitting = False
         _configure_docking()
         self.shortcuts = shortcuts.load()
-        self._shortcut_filter = shortcuts.ShortcutFilter(self)
-        self._shortcut_filter.set_keys(self.shortcuts.values())
         # The next pane's terminal, made in advance: that can take longer than starting
         # the shell. Not right away, to leave the computer to the pane just opened.
         self._spare: TerminalWidget | None = None
@@ -268,7 +266,6 @@ class WindowManager(QObject):
         terminal = self._spare or TerminalWidget(self.appearance)
         self._spare = None
         self._spare_timer.start()
-        terminal.set_key_filter(self._shortcut_filter)
         return terminal
 
     def _load_spare(self) -> None:
@@ -295,7 +292,6 @@ class WindowManager(QObject):
         self.profiles = profiles.in_chosen_order()
         self.update_shell_buttons()
         self.shortcuts = shortcuts.load()
-        self._shortcut_filter.set_keys(self.shortcuts.values())
         for window in self.windows:
             window.show_shortcuts(self.shortcuts)
         self.show_appearance(load_appearance())

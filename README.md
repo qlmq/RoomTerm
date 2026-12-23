@@ -39,6 +39,8 @@ Starting RoomTerm while it is running opens a new window. Otherwise, all windows
 
 All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to renaming a tab or window, opening a new window, the session manager, restarting and quitting, which have none by default. Programs in the terminal no longer get the keys you assign.
 
+Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
+
 Claude Code, and other programs that ask for it, can tell Shift+Enter and Ctrl+Enter from Enter. In Claude Code, Shift+Enter starts a new line. You can change that in [its own key bindings](https://code.claude.com/docs/en/keybindings), `~/.claude/keybindings.json`. For example, to start a new line with Enter and send with Shift+Enter:
 
 ```json
@@ -133,7 +135,9 @@ The main files in `src/roomterm/`:
 
 - `conpty.py`: calls the Windows pseudo console (ConPTY) API
 - `pty_session.py`: starts a shell and passes on its input and output
-- `terminal_widget.py`, `web/`: the terminal screen, using `xterm.js`. The one for the next pane is prepared in the background; its shell starts only when the pane is opened
+- `terminal_widget.py`: a terminal pane, which connects the screen to a shell. The one for the next pane is prepared in the background; its shell starts only when the pane is opened
+- `terminal_view.py`, `terminal_glyphs.py`: draws the screen, and handles keys and the mouse
+- `ghostty_vt.py`: calls `libghostty-vt`, which interprets the output of the shells
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
 - `single_instance.py`: has a second start open a window in the RoomTerm already running
@@ -149,7 +153,7 @@ The main files in `src/roomterm/`:
 - `settings_dialog.py`, `settings.py`: the settings window, and saving the settings
 - `shortcuts.py`: the commands that can have a keyboard shortcut, and their keys
 
-`web/vendor/` has the distributed files of `xterm.js` (MIT; the versions are in `versions.json`).
+`vendor/` has `libghostty-vt`, the terminal library of [Ghostty](https://ghostty.org), as distributed for Windows (MIT; the version and source are in `versions.json`).
 
 ## Tests
 
@@ -163,4 +167,4 @@ The tests open real windows and shells.
 
 [MIT License](LICENSE)
 
-See [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) for the sources and licenses of the color schemes and `xterm.js`, and for the libraries installed separately (PySide6 and PySide6-QtAds, both available under the LGPL).
+See [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) for the sources and licenses of the color schemes and `libghostty-vt`, and for the libraries installed separately (PySide6 and PySide6-QtAds, both available under the LGPL).

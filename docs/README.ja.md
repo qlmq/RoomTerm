@@ -39,6 +39,8 @@ uv run roomterm
 
 コピーと貼り付け以外のキーは、設定画面の「Shortcuts」で変えられます。タブとウィンドウの名前の変更、新しいウィンドウ、セッションマネージャー、再起動、終了にもキーを割り当てられます（最初は割り当てなし）。割り当てたキーは、ターミナルの中のプログラムには届かなくなります。
 
+ダブルクリックで単語、トリプルクリックで行を選択します。Alt を押しながらドラッグすると、四角い範囲を選択できます。Vim など、自分でマウスを使うプログラムの中では、Shift を押しながら選択します。
+
 Claude Code など、対応を問い合わせてくるプログラムには、Shift+Enter と Ctrl+Enter を Enter と区別して送ります。Claude Code では Shift+Enter で改行できます。変えたいときは、[Claude Code 側のキー設定](https://code.claude.com/docs/en/keybindings)（`~/.claude/keybindings.json`）で指定します。たとえば、Enter で改行し、Shift+Enter で送信するには次のように書きます。
 
 ```json
@@ -133,7 +135,9 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 
 - `conpty.py`: Windows の疑似コンソール（ConPTY）API の呼び出し
 - `pty_session.py`: シェルを起動し、入出力を中継
-- `terminal_widget.py`, `web/`: `xterm.js` による端末画面（次に開くペインの分を1つ、裏で先に用意しておく。シェルは開くまで起動しない）
+- `terminal_widget.py`: 端末のペイン。画面とシェルをつなぐ（次に開くペインの分を1つ、裏で先に用意しておく。シェルは開くまで起動しない）
+- `terminal_view.py`, `terminal_glyphs.py`: 端末画面の描画と、キー・マウスの処理
+- `ghostty_vt.py`: シェルの出力を解釈する `libghostty-vt` の呼び出し
 - `window_manager.py`: 複数のウィンドウの管理と、まとめての保存・復元
 - `main_window.py`: 1つのウィンドウと、`PySide6-QtAds` によるドッキング
 - `single_instance.py`: 二重起動の検出（起動中の RoomTerm に新しいウィンドウを頼む）
@@ -149,7 +153,7 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 - `settings_dialog.py`, `settings.py`: 設定画面と保存
 - `shortcuts.py`: キーを割り当てられる操作と、そのキー
 
-`web/vendor/` は `xterm.js` の配布ファイルです（MIT、バージョンは `versions.json`）。
+`vendor/` は、[Ghostty](https://ghostty.org) の端末ライブラリ `libghostty-vt` の Windows 用配布ファイルです（MIT、バージョンと入手元は `versions.json`）。
 
 ## テスト
 
@@ -161,4 +165,4 @@ uv run pytest
 
 [MIT License](../LICENSE) です。
 
-配色と `xterm.js` の出典とライセンス、別途インストールされるライブラリ（PySide6 と PySide6-QtAds、いずれも LGPL）については、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を見てください。
+配色と `libghostty-vt` の出典とライセンス、別途インストールされるライブラリ（PySide6 と PySide6-QtAds、いずれも LGPL）については、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を見てください。

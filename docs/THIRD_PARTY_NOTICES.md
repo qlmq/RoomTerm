@@ -11,7 +11,7 @@ an executable, has to meet the terms of those licenses too.
 
 | Library | License |
 |---|---|
-| [PySide6](https://pyside.org) (Qt for Python, with Qt and Qt WebEngine) | LGPL-3.0-only, GPL-2.0-only or GPL-3.0-only; Qt WebEngine contains Chromium, which has further licenses |
+| [PySide6 Essentials](https://pyside.org) (Qt for Python, with Qt) | LGPL-3.0-only, GPL-2.0-only or GPL-3.0-only |
 | [PySide6-QtAds](https://github.com/mborgerson/pyside6_qtads/) (Qt Advanced Docking System) | LGPL-2.1 |
 
 ## Included in this repository
@@ -20,8 +20,13 @@ The color schemes in `src/roomterm/color_schemes.json` take their colors
 from the projects below, each under the MIT License. Some colors are blends of two
 of a scheme's colors.
 
-xterm.js and its addons are under the MIT License too; their license files are in
-`src/roomterm/web/vendor/`.
+`src/roomterm/vendor/ghostty-vt.dll` is the terminal library of
+[Ghostty](https://github.com/ghostty-org/ghostty), under the MIT License. It contains
+[simdutf](https://github.com/simdutf/simdutf) (used under the MIT License),
+[Highway](https://github.com/google/highway) (BSD-3-Clause),
+[Wuffs](https://github.com/google/wuffs) (MIT) and
+[uucode](https://github.com/jacobsandlund/uucode) (MIT). The license files are in the
+same folder, and `versions.json` tells where the library comes from.
 
 ## Campbell
 
