@@ -216,6 +216,22 @@ _TILE_COLORS = {"wsl": "#c26a10", "git": "#c8402a"}
 _OWN_TILE_COLOR = "#23786f"
 
 
+WORKING_STEPS = 10  # Of a turn of `working_icon`.
+
+
+def working_icon(step: int) -> QIcon:
+    """The mark of Claude Code, turning: a ray in front, and the others fading behind it."""
+    rays = "".join(
+        f'<path d="M8 4.6V1.4" transform="rotate({(step - behind) % WORKING_STEPS * 36} 8 8)" '
+        f'opacity="{max(1 - behind * 0.12, 0.15):.2f}"/>'
+        for behind in range(WORKING_STEPS)
+    )
+    return QIcon(_render(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" '
+        f'stroke="#d97757" stroke-width="1.8" stroke-linecap="round">{rays}</svg>'
+    ))  # fmt: skip
+
+
 def shell_icon(profile: ShellProfile) -> QIcon:
     if (_ICONS / f"shell-{profile.icon}.svg").is_file():
         return icon(f"shell-{profile.icon}")

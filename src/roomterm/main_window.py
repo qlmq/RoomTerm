@@ -254,6 +254,36 @@ class MainWindow(CustomTitleBarWindow):
         docks = self._docks()
         return {pid: dock for dock in docks if (pid := dock.widget().session.pid)}
 
+    def mark_claude(self, shells: dict[int, str], step: int) -> None:
+        """Show by their icons in which panes Claude Code runs, and its status:
+        see `shells_with_claude`. `step` is that of the turning icon."""
+        for dock in self._docks():
+            terminal = dock.widget()
+            status = shells.get(terminal.session.pid)
+            if status != terminal.claude_status:
+                terminal.set_claude_status(status)
+                self._show_icon(dock, step)
+
+    def turn_working_icons(self, step: int) -> None:
+        for dock in self._docks():
+            if dock.widget().claude_status == "busy":
+                self._show_icon(dock, step)
+
+    def _show_icon(self, dock: ads.CDockWidget, step: int) -> None:
+        terminal = dock.widget()
+        match terminal.claude_status:
+            case None:
+                icon = theme.shell_icon(terminal.profile)
+            case "busy":
+                icon = theme.working_icon(step)
+            case "waiting":
+                icon = theme.icon("claude-waiting")
+            case "shell":  # Done, but a command it started goes on in the background.
+                icon = theme.icon("claude-shell")
+            case _:
+                icon = theme.icon("claude")
+        dock.setIcon(icon)
+
     def focused_pane(self) -> ads.CDockWidget | None:
         """The pane used last in this window."""
         return self.dock_manager.findDockWidget(self._last_focused)
@@ -527,8 +557,8 @@ class MainWindow(CustomTitleBarWindow):
     ) -> ads.CDockWidget:
         dock = ads.CDockWidget(self.dock_manager, title)
         dock.setObjectName(pane_id)
-        dock.setIcon(theme.shell_icon(terminal.profile))
         dock.setWidget(terminal, ads.CDockWidget.ForceNoScrollArea)
+        self._show_icon(dock, self.manager.working_step)
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
         dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
         dock.closeRequested.connect(partial(self._on_close_requested, dock))

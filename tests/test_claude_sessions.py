@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from roomterm import claude_sessions, theme
 from roomterm.profiles import ProfileSet
 from roomterm.shell_integration import reported_folder
 from roomterm.shells import installed_shells
@@ -137,3 +138,65 @@ def test_what_is_read_of_a_session(start, tmp_path, claude):
     window.close()
     saved = json.loads((tmp_path / "session.json").read_text(encoding="utf-8"))
     assert saved["windows"][0]["panes"][0]["command"] == command
+
+
+def test_tabs_show_what_claude_is_doing(window, tmp_path, claude):
+    manager = window.manager
+    manager._claude_timer.setInterval(50)
+    manager._working_timer.setInterval(20)
+    docks = [window.add_pane(TAB) for _ in range(2)]
+    assert wait_until(lambda: shells_run(window))
+
+    def marked(window, name="claude"):
+        own = theme.icon(name).cacheKey()
+        return [dock.windowTitle() for dock in window._docks() if dock.icon().cacheKey() == own]
+
+    def picture(dock):
+        return dock.icon().pixmap(16).toImage()
+
+    run_claude(docks[1].widget(), tmp_path / "project", claude)
+    assert wait_until(lambda: marked(window) == ["Shell (2)"])
+    # The mark turns while it is working.
+    file, = (claude / "sessions").glob("*.json")
+    idle = json.loads(file.read_text())
+    file.write_text(json.dumps(idle | {"status": "busy"}))
+    turning, seen = {theme.working_icon(n).cacheKey() for n in range(theme.WORKING_STEPS)}, set()
+    assert wait_until(lambda: seen.add(docks[1].icon().cacheKey()) or seen >= turning)
+    for status in ("waiting", "shell"):  # For the user, or for a command in the background.
+        file.write_text(json.dumps(idle | {"status": status}))
+        assert wait_until(lambda: marked(window, f"claude-{status}") == ["Shell (2)"])
+        assert not manager._working_timer.isActive()
+    file.write_text(json.dumps(idle | {"status": "something new"}))
+    assert wait_until(lambda: marked(window) == ["Shell (2)"])
+
+    # Also right after moving to another window.
+    window.move_pane(docks[1])
+    other = manager.windows[-1]
+    assert other is not window and marked(other) == ["Shell"] and marked(window) == []
+    other.terminals()[0].session.write("\x03")
+    assert wait_until(lambda: marked(other) == [])
+    assert picture(docks[0]) == picture(other._docks()[0])  # That of the shell again.
+    other.close()
+    window.close()
+    assert not manager._claude_timer.isActive() and not manager._working_timer.isActive()
+
+
+def test_processes_are_listed_only_if_needed_and_once(claude, monkeypatch):
+    listed = []
+    parents = {30: 20, 31: 20, 32: 31, 20: 10, 33: 99}
+    monkeypatch.setattr(claude_sessions, "_parent_pids", lambda: listed.append(True) or parents)
+    status = claude_sessions.shells_with_claude
+    assert status({20}) == {} and listed == []
+
+    def tell(pid, **data):
+        data = {"kind": "interactive", "status": f"of {pid}"} | data
+        (claude / "sessions" / f"{pid}.json").write_text(json.dumps(data))
+
+    for pid in (30, 32, 33):
+        tell(pid)
+    tell(31, kind="bg")
+    assert status(set()) == {} and listed == []
+    assert status({20, 5}) == {20: "of 30"} and listed == [True]  # Not that of one it started.
+    assert status({10, 31}) == {10: "of 30", 31: "of 32"}
+    (claude / "sessions" / "30.json").write_text("[]")
+    assert status({20}) == {20: "of 32"}

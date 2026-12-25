@@ -117,10 +117,13 @@ Administrator windows are not saved, and so not restored at the next start. A wi
 
 RoomTerm is not made for any one program, but it has some extras for [Claude Code](https://claude.com/claude-code):
 
-- Its conversations are restored with the windows, reopened tabs and sessions. RoomTerm runs `claude --resume` in the same folder, without the options Claude Code was started with. For this, it reads the session information in `~/.claude`, but does not change it or send it anywhere.
+- The tab it runs in has its mark as the icon. The mark turns while Claude Code is working, has a blue dot while it waits for your answer or permission, and a green one while only a command goes on in the background.
+- Its conversations are restored with the windows, reopened tabs and sessions. RoomTerm runs `claude --resume` in the same folder, without the options Claude Code was started with.
 - While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit.
 - Shift+Enter starts a new line. You can change that in the [key bindings of Claude Code](https://code.claude.com/docs/en/keybindings). Other programs that ask for it can tell Shift+Enter and Ctrl+Enter from Enter too.
 - Image files and new screenshots of the Snipping Tool become `[Image #1]` when you paste them.
+
+To know about the conversations and what Claude Code is doing, RoomTerm reads the session information in `~/.claude`, but does not change it or send it anywhere.
 
 ## Font and colors
 
@@ -191,7 +194,7 @@ The main files in `src/roomterm/`:
 - `session_store.py`: saves and loads the layout
 - `session_library.py`, `session_dialog.py`: named and automatic sessions, and the session manager
 - `shell_integration.py`: has the shells tell their current folder
-- `claude_sessions.py`: finds the Claude Code sessions running in the panes, to resume them at the next start
+- `claude_sessions.py`: finds the Claude Code sessions running in the panes, to show what they are doing and to resume them at the next start
 - `shells.py`, `profiles.py`: finding and defining shells
 - `settings_dialog.py`, `settings.py`: the settings window, and saving the settings
 - `shortcuts.py`: the commands for keyboard shortcuts and the toolbar, and their keys

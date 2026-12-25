@@ -42,6 +42,8 @@ class TerminalWidget(TerminalView):
         self.profile: ShellProfile | None = None
         self.session: PtySession | None = None
         self.cwd: str | None = None  # Unknown until the shell tells it, if it does.
+        # Of Claude Code running in it, as last seen, if it does. The pane's icon shows it.
+        self.claude_status: str | None = None
         self._typed: str | None = None
         self._typed_at = 0.0
         self._console: ConPty | None = None
@@ -77,6 +79,9 @@ class TerminalWidget(TerminalView):
         """The `command` given to `run`, while that may still be starting."""
         is_recent = time.monotonic() - self._typed_at < COMMAND_GRACE_S
         return self._typed if is_recent else None
+
+    def set_claude_status(self, status: str | None) -> None:
+        self.claude_status = status
 
     @Slot(str)
     def _on_folder(self, path: str) -> None:

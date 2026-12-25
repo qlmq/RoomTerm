@@ -1,4 +1,5 @@
-"""Finds the Claude Code sessions running in shells, to resume them after a restart.
+"""Finds the Claude Code sessions running in shells, to mark their panes and to resume them
+after a restart.
 
 Claude Code describes each running session in `sessions/<pid>.json` in its own folder.
 That is not documented and may change: whatever cannot be read counts as no session.
@@ -13,6 +14,7 @@ from collections.abc import Collection
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 
@@ -23,35 +25,62 @@ class ClaudeSession:
     is_busy: bool
 
 
+def shells_with_claude(shell_pids: Collection[int]) -> dict[int, str]:
+    """The shells that a session is running in, with its status: "busy" while it works,
+    "waiting" for an answer of the user, "shell" while only a command of it runs in the
+    background, or others such as "idle". Made to be called often."""
+    found: dict[int, str] = {}
+    for shell, data in _read_sessions(shell_pids):
+        found.setdefault(shell, str(data.get("status", "idle")))
+    return found
+
+
 def find_sessions(shell_pids: Collection[int]) -> dict[int, ClaudeSession]:
     """The session running in each of the shells, by the shell's process ID."""
-    folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    parents = _parent_pids()
-    found: dict[int, tuple[int, ClaudeSession]] = {}
-    for path in (folder / "sessions").glob("*.json"):
+    projects = _folder() / "projects"
+    found: dict[int, ClaudeSession] = {}
+    for shell, data in _read_sessions(shell_pids):
+        if shell in found:
+            continue
         try:
-            ancestors = _ancestors(int(path.stem), parents)
-            shell = next((pid for pid in ancestors if pid in shell_pids), None)
-            if shell is None:
-                continue
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if data["kind"] != "interactive":
-                continue
             session_id = str(UUID(data["sessionId"]))  # Nothing else may be typed.
             # Without a message yet there is no conversation to resume.
-            has_messages = any((folder / "projects").glob(f"*/{session_id}.jsonl"))
-            session = ClaudeSession(
+            has_messages = any(projects.glob(f"*/{session_id}.jsonl"))
+            found[shell] = ClaudeSession(
                 cwd=str(data["cwd"]),
                 command=f"claude --resume {session_id}" if has_messages else "claude",
                 is_busy=data.get("status", "idle") != "idle",
             )
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-        # A session may have started others: the one closest to the shell counts.
-        distance = ancestors.index(shell)
-        if shell not in found or distance < found[shell][0]:
-            found[shell] = distance, session
-    return {shell: session for shell, (_, session) in found.items()}
+    return found
+
+
+def _folder() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def _read_sessions(shell_pids: Collection[int]) -> list[tuple[int, dict[str, Any]]]:
+    """What is told of the sessions running in the shells, each with its shell. A session may
+    have started others: the one closest to the shell counts, and so comes first."""
+    paths = list((_folder() / "sessions").glob("*.json"))
+    if not paths or not shell_pids:
+        return []  # Listing the processes takes far longer than the rest.
+    parents = _parent_pids()
+    found: list[tuple[int, int, dict[str, Any]]] = []
+    for path in paths:
+        try:
+            ancestors = _ancestors(int(path.stem), parents)
+            shell = next((pid for pid in ancestors if pid in shell_pids), None)
+            if shell is None:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["kind"] == "interactive":
+                found.append((ancestors.index(shell), shell, data))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    found.sort(key=lambda each: each[0])
+    return [(shell, data) for _, shell, data in found]
 
 
 def _ancestors(pid: int, parents: dict[int, int]) -> list[int]:

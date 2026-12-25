@@ -119,10 +119,13 @@ Git がない場合は、GitHub の「Code」→「Download ZIP」でダウン�
 
 RoomTerm は特定のプログラム専用ではありませんが、[Claude Code](https://claude.com/claude-code) には次の機能を用意しています。
 
-- ウィンドウの復元、閉じたタブ、セッションで、元の会話も開き直します。同じフォルダーで `claude --resume` を実行します（起動時に付けたオプションは引き継ぎません）。そのために `~/.claude` のセッション情報を読みますが、書き換えることも、外部に送ることもありません
+- Claude Code が動いているタブは、アイコンが Claude Code のマークになります。マークは作業中に回り、返事や許可を待っているときは青い点、裏でコマンドだけが動いているときは緑の点が付きます
+- ウィンドウの復元、閉じたタブ、セッションで、元の会話も開き直します。同じフォルダーで `claude --resume` を実行します（起動時に付けたオプションは引き継ぎません）
 - 作業中のときは、そのペインやウィンドウを閉じる前と、再起動・終了の前に確認を出します
 - Shift+Enter で改行できます。変えたいときは、[Claude Code 側のキー設定](https://code.claude.com/docs/en/keybindings)で指定します。対応を問い合わせてくるほかのプログラムも、Shift+Enter と Ctrl+Enter を Enter と区別できます
 - 画像のファイルや、Snipping Tool で撮った画像を貼り付けると、`[Image #1]` になります
+
+会話と作業の状態を知るために `~/.claude` のセッション情報を読みますが、書き換えることも、外部に送ることもありません。
 
 ## フォントと配色
 
@@ -193,7 +196,7 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 - `session_store.py`: 配置の保存と読み込み
 - `session_library.py`, `session_dialog.py`: 名前付きセッションと自動保存の履歴、その画面
 - `shell_integration.py`: シェルに現在のフォルダーを知らせてもらう設定
-- `claude_sessions.py`: ペインで動いている Claude Code のセッションの検出（次の起動での再開用）
+- `claude_sessions.py`: ペインで動いている Claude Code のセッションの検出（状態の表示と、次の起動での再開用）
 - `shells.py`, `profiles.py`: シェルの検出と定義
 - `settings_dialog.py`, `settings.py`: 設定画面と保存
 - `shortcuts.py`: キーやツールバーのボタンを割り当てられる操作と、そのキー

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar
 from roomterm.appearance import Appearance, load_appearance
-from roomterm.claude_sessions import find_sessions
+from roomterm.claude_sessions import find_sessions, shells_with_claude
 from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
 from roomterm.profiles import ProfileSet, ShellProfile
@@ -25,6 +25,8 @@ from roomterm.terminal_widget import TerminalWidget
 SPARE_DELAY_MS = 500
 AUTOSAVE_MS = 30_000
 HISTORY_MS = 15 * 60_000
+CLAUDE_MS = 1000
+WORKING_MS = 200
 # Windows closed this shortly before the last one were closed together with it, as by
 # "Close all windows" in the taskbar or when Windows shuts down.
 CLOSED_TOGETHER_S = 3
@@ -67,6 +69,12 @@ class WindowManager(QObject):
         self._autosave_timer = QTimer(self, interval=AUTOSAVE_MS)
         self._autosave_timer.timeout.connect(self.autosave)
         self._autosave_timer.start()
+        self._claude_timer = QTimer(self, interval=CLAUDE_MS)
+        self._claude_timer.timeout.connect(self.mark_claude)
+        self._claude_timer.start()
+        self.working_step = 0  # Of the icons that turn, all alike.
+        self._working_timer = QTimer(self, interval=WORKING_MS)
+        self._working_timer.timeout.connect(self._turn_working_icons)
         self._history_timer = QTimer(self, interval=HISTORY_MS)
         self._history_timer.timeout.connect(lambda: self._keep(REGULAR, self.states()))
         self._history_timer.start()
@@ -252,6 +260,8 @@ class WindowManager(QObject):
             window.deleteLater()
             return
         self._autosave_timer.stop()
+        self._claude_timer.stop()
+        self._working_timer.stop()
         self._history_timer.stop()
         self._spare_timer.stop()
         if self._spare:
@@ -373,6 +383,22 @@ class WindowManager(QObject):
     def _states(windows: list[MainWindow]) -> list[SavedWindow]:
         claude = find_sessions({pid for window in windows for pid in window.shells()})
         return [window.state(claude) for window in windows]
+
+    def mark_claude(self) -> None:
+        """Show in the tabs where Claude Code is running now, and where it is working."""
+        found = shells_with_claude({pid for window in self.windows for pid in window.shells()})
+        for window in self.windows:
+            window.mark_claude(found, self.working_step)
+        if "busy" not in found.values():
+            self._working_timer.stop()
+        elif not self._working_timer.isActive():
+            self._working_timer.start()
+
+    def _turn_working_icons(self) -> None:
+        self.working_step = (self.working_step + 1) % theme.WORKING_STEPS
+        for window in self.windows:
+            if not window.isMinimized():
+                window.turn_working_icons(self.working_step)
 
     def panes_with_busy_claude(self) -> list[tuple[MainWindow, ads.CDockWidget]]:
         shells = {
