@@ -1,3 +1,5 @@
+import gc
+
 import pytest
 from PySide6.QtCore import QEvent, QMimeData
 from PySide6.QtGui import QGuiApplication
@@ -34,6 +36,7 @@ def no_leftovers(app):
     for widget in app.topLevelWidgets():
         widget.deleteLater()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    gc.collect()  # Crashes here rather than anywhere later. See MainWindow._docks.
 
 
 @pytest.fixture(autouse=True)

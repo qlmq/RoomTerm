@@ -70,7 +70,8 @@ def test_focused_pane_is_restored(window, reopen, floating):
         first.setFloating()
     focus(window, first)
     window = reopen(window)
-    assert wait_until(lambda: window.focused_pane() is pane(window, 1))
+    assert window.focused_pane() is pane(window, 1)  # Known before it gets the focus.
+    assert wait_until(pane(window, 1).widget().hasFocus)
 
 
 def test_background_tab_starts_with_usable_size(window, reopen, monkeypatch):

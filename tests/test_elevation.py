@@ -203,7 +203,7 @@ def test_elevated_windows_are_marked_and_not_saved(start, tmp_path, monkeypatch)
     dock = window.add_pane(RIGHT)
     dock.setFloating()
     floating = dock.window()
-    assert wait_until(lambda: floating.windowTitle() == "Administrator: Shell")
+    assert wait_until(lambda: floating.windowTitle() == "Administrator: Other (2)")
     dock.setWindowTitle("Renamed")
     assert wait_until(lambda: floating.windowTitle() == "Administrator: Renamed")
 

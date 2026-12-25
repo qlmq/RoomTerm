@@ -27,6 +27,7 @@ from roomterm import elevation, settings, theme, toolbar
 from roomterm.appearance import Appearance
 from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
+from roomterm.lifetime import keep_until_destroyed
 from roomterm.native_frame import CustomTitleBarWindow, set_caption_color
 from roomterm.profiles import ShellProfile
 from roomterm.session_store import SavedPane, SavedWindow, describe, is_automatic
@@ -138,7 +139,7 @@ class MainWindow(CustomTitleBarWindow):
         for floating in self.dock_manager.floatingWidgets():
             set_caption_color(int(floating.winId()), theme.colors().chrome)
         theme.refresh_dock_icons(self.dock_manager)
-        for dock in self.dock_manager.dockWidgetsMap().values():
+        for dock in self._docks():
             tab = dock.tabWidget()
             tab.setActiveTab(tab.isActiveTab())  # Has it look at the library's flags.
             self._show_close_button(tab, tab.underMouse())
@@ -246,20 +247,51 @@ class MainWindow(CustomTitleBarWindow):
         self.manager.apply_settings()  # After Cancel, this goes back to the saved ones.
 
     def terminals(self) -> list[TerminalWidget]:
-        return [dock.widget() for dock in self.dock_manager.dockWidgetsMap().values()]
+        return [dock.widget() for dock in self._docks()]
 
     def shells(self) -> dict[int, ads.CDockWidget]:
         """The panes whose shell is running, by its process ID."""
-        docks = self.dock_manager.dockWidgetsMap().values()
+        docks = self._docks()
         return {pid: dock for dock in docks if (pid := dock.widget().session.pid)}
 
     def focused_pane(self) -> ads.CDockWidget | None:
         """The pane used last in this window."""
-        # The library tells every window of the focused pane, wherever that is.
-        current = self.dock_manager.focusedDockWidget()
-        if current and current.dockManager() is self.dock_manager:
-            return current
         return self.dock_manager.findDockWidget(self._last_focused)
+
+    # PySide makes what a method of the library returns a child of the object asked. Asking
+    # a child for what it is in would make the two each other's children, which can crash
+    # when the garbage collector finds them (seen on macOS). So these start from the dock
+    # manager, and nothing calls CDockAreaWidget.dockWidgets(),
+    # CDockAreaTitleBar.dockAreaWidget() and the like.
+
+    def _docks(self) -> list[ads.CDockWidget]:
+        return list(self.dock_manager.dockWidgetsMap().values())
+
+    def _docks_in(self, area: ads.CDockAreaWidget) -> list[ads.CDockWidget]:
+        """In the order of the tabs."""
+        docks = [dock for dock in self._docks() if dock.dockAreaWidget() is area]
+        return sorted(docks, key=area.index)
+
+    def _shown_in(self, area: ads.CDockAreaWidget) -> ads.CDockWidget | None:
+        return next((dock for dock in self._docks_in(area) if dock.isCurrentTab()), None)
+
+    def _area_of(self, bar: ads.CDockAreaTitleBar) -> ads.CDockAreaWidget:
+        areas = (dock.dockAreaWidget() for dock in self._docks())
+        return next(area for area in areas if area and area.titleBar() is bar)
+
+    def _docks_beside(self, area: ads.CDockAreaWidget) -> list[ads.CDockWidget]:
+        """Those in the other groups of the same window: a detached one is a window of its
+        own."""
+        docks = self._docks()
+        window = next(d.floatingDockContainer() for d in docks if d.dockAreaWidget() is area)
+        return [
+            dock
+            for dock in docks
+            if dock.dockAreaWidget() is not area and dock.floatingDockContainer() is window
+        ]
+
+    def _dock_of(self, tab: ads.CDockWidgetTab) -> ads.CDockWidget:
+        return next(dock for dock in self._docks() if dock.tabWidget() is tab)
 
     def add_pane(
         self,
@@ -273,7 +305,7 @@ class MainWindow(CustomTitleBarWindow):
         Without a `profile`, it runs the same shell as the current pane, or for a tab the
         default one if the settings say so.
         """
-        current = beside.currentDockWidget() if beside else self.focused_pane()
+        current = self._shown_in(beside) if beside else self.focused_pane()
         if profile is None:
             is_tab = area == ads.CenterDockWidgetArea
             if current and not (is_tab and settings.get(settings.NEW_TAB_USES_DEFAULT, False)):
@@ -297,6 +329,7 @@ class MainWindow(CustomTitleBarWindow):
             area, dock, current.dockAreaWidget() if current else None
         )
         dock.widget().focus_terminal()
+        self._last_focused = dock.objectName()  # The library may tell only later.
         return dock
 
     def reopen_pane(self, beside: ads.CDockAreaWidget | None = None) -> None:
@@ -308,7 +341,7 @@ class MainWindow(CustomTitleBarWindow):
         profile = self.manager.profiles.find(pane.profile)
         is_running = pane.command in self.manager.running_conversations()
         terminal = self._start_terminal(profile, pane.cwd, None if is_running else pane.command)
-        current = beside.currentDockWidget() if beside else self.focused_pane()
+        current = self._shown_in(beside) if beside else self.focused_pane()
         title = self._title_from_elsewhere(pane.title, profile)
         self._insert_pane(ads.CenterDockWidgetArea, current, title, terminal)
 
@@ -317,6 +350,7 @@ class MainWindow(CustomTitleBarWindow):
         current one there. Its shell goes on running. A window left empty closes."""
         target = target or self.manager.create_window()
         title, area = dock.windowTitle(), dock.dockAreaWidget()
+        keep_until_destroyed(dock)
         terminal = dock.takeWidget()
         terminal.finished.disconnect()  # It would close the pane here.
         self.dock_manager.removeDockWidget(dock)
@@ -325,7 +359,7 @@ class MainWindow(CustomTitleBarWindow):
         target._insert_pane(ads.CenterDockWidgetArea, target.focused_pane(), title, terminal)
         target.show()
 
-        left = list(self.dock_manager.dockWidgetsMap().values())
+        left = self._docks()
         if left:
             # Where to go on when the user comes back.
             shown = [pane for pane in left if pane.isCurrentTab()]
@@ -350,12 +384,13 @@ class MainWindow(CustomTitleBarWindow):
             return
         for dock in docks:
             # Its shell may have ended meanwhile, which closes it too.
-            if dock in self.dock_manager.dockWidgetsMap().values():
+            if dock in self._docks():
                 dock.closeDockWidget()
 
     def _on_pane_closed(self, dock: ads.CDockWidget) -> None:
         """Called when the pane is gone from the layout, with its shell still there."""
         terminal = dock.widget()
+        keep_until_destroyed(dock, terminal)
         pid = terminal.session.pid
         self._closed_panes.append(self._saved_pane(dock, find_sessions({pid}) if pid else {}))
         del self._closed_panes[:-MAX_CLOSED_PANES]
@@ -363,8 +398,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def _unused_title(self, profile: ShellProfile, own: ads.CDockWidget | None = None) -> str:
         """The automatic title for a pane; `own` is the pane if it exists already."""
-        docks = self.dock_manager.dockWidgetsMap().values()
-        titles = {dock.windowTitle() for dock in docks if dock is not own}
+        titles = {dock.windowTitle() for dock in self._docks() if dock is not own}
         names = (profile.name if n == 1 else f"{profile.name} ({n})" for n in count(1))
         return next(name for name in names if name not in titles)
 
@@ -381,7 +415,7 @@ class MainWindow(CustomTitleBarWindow):
             text=dock.windowTitle(),
         )  # fmt: skip
         # The shell may have ended in the meantime, and closed the pane.
-        if accepted and dock in self.dock_manager.dockWidgetsMap().values():
+        if accepted and dock in self._docks():
             title = title.strip() or self._unused_title(dock.widget().profile, dock)
             dock.setWindowTitle(title)
 
@@ -393,10 +427,10 @@ class MainWindow(CustomTitleBarWindow):
                 return True
             is_bar = isinstance(watched, ads.CDockAreaTitleBar)
             if is_bar and event.type() == QEvent.Type.ContextMenu:
-                self._create_bar_menu(watched.dockAreaWidget()).popup(event.globalPos())
+                self._create_bar_menu(self._area_of(watched)).popup(event.globalPos())
                 return True
         elif click:
-            self._on_tab_clicked(watched.dockWidget(), click)
+            self._on_tab_clicked(self._dock_of(watched), click)
             return True  # The library would detach the tab after a double click.
         elif event.type() == QEvent.Type.ContextMenu:
             self._create_tab_menu(watched).popup(event.globalPos())
@@ -421,8 +455,8 @@ class MainWindow(CustomTitleBarWindow):
             return False
         area = None
         if isinstance(watched, ads.CDockAreaTitleBar):
-            area = watched.dockAreaWidget()
-        elif self.dock_manager.dockWidgetsMap():
+            area = self._area_of(watched)
+        elif self._docks():
             return False
         match self.manager.clicks[f"bar_{click}"]:
             case "new_tab":
@@ -447,10 +481,11 @@ class MainWindow(CustomTitleBarWindow):
         menu = tab.buildContextMenu(None)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         first = menu.actions()[0]
+        dock = self._dock_of(tab)
         rename = QAction(tr("Rename tab..."), menu)
-        rename.triggered.connect(lambda: self.rename_pane(tab.dockWidget()))
+        rename.triggered.connect(lambda: self.rename_pane(dock))
         menu.insertAction(first, rename)
-        menu.insertMenu(first, self._create_move_menu(tab.dockWidget(), menu))
+        menu.insertMenu(first, self._create_move_menu(dock, menu))
         menu.insertSeparator(first)
         return menu
 
@@ -461,7 +496,7 @@ class MainWindow(CustomTitleBarWindow):
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.addAction(tr("Detach group"), group.setFloating)
         menu.addAction(tr("Close group"), partial(self._close_group, group))
-        if group.dockContainer().dockAreaCount() > 1:
+        if self._docks_beside(group):
             menu.addAction(tr("Close other groups"), partial(self._close_other_groups, group))
         return menu
 
@@ -541,10 +576,11 @@ class MainWindow(CustomTitleBarWindow):
         # On failure the panes simply stay side by side as added above.
         if not self.dock_manager.restoreState(saved.dock_state):
             print("saved layout could not be applied", file=sys.stderr)
-        for dock in self.dock_manager.dockWidgetsMap().values():
+        for dock in self._docks():
             if dock.isClosed():  # Listed as a pane but absent from the layout.
                 dock.toggleView(True)
         if focused := self.dock_manager.findDockWidget(saved.focused or ""):
+            self._last_focused = focused.objectName()
             # Once the windows are shown, since the pane may be in a floating one.
             QTimer.singleShot(0, focused, lambda: self._activate_pane(focused))
 
@@ -556,11 +592,10 @@ class MainWindow(CustomTitleBarWindow):
     def state(self, claude: dict[int, ClaudeSession]) -> SavedWindow:
         """What to save; `claude` has the sessions running in the shells, by process ID."""
         focused = self.focused_pane()
-        docks = self.dock_manager.dockWidgetsMap().values()
         return SavedWindow(
             geometry=self.saveGeometry().data(),
             dock_state=self.dock_manager.saveState().data(),
-            panes=[self._saved_pane(dock, claude) for dock in docks],
+            panes=[self._saved_pane(dock, claude) for dock in self._docks()],
             focused=focused.objectName() if focused else None,
             session=self.session,
             slot=self.slot,
@@ -583,7 +618,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def close_other_tabs(self) -> None:
         if current := self.focused_pane():
-            for dock in current.dockAreaWidget().dockWidgets():
+            for dock in self._docks_in(current.dockAreaWidget()):
                 if dock is not current:
                     dock.requestCloseDockWidget()
 
@@ -592,17 +627,13 @@ class MainWindow(CustomTitleBarWindow):
         if current := self.focused_pane():
             act(current.dockAreaWidget())
 
-    @staticmethod
-    def _close_group(group: ads.CDockAreaWidget) -> None:
-        for dock in group.dockWidgets():
+    def _close_group(self, group: ads.CDockAreaWidget) -> None:
+        for dock in self._docks_in(group):
             dock.requestCloseDockWidget()
 
-    @staticmethod
-    def _close_other_groups(group: ads.CDockAreaWidget) -> None:
-        """Those in the same window: a detached one is a window of its own."""
-        for dock in group.dockContainer().dockWidgets():
-            if dock.dockAreaWidget() is not group:
-                dock.requestCloseDockWidget()
+    def _close_other_groups(self, group: ads.CDockAreaWidget) -> None:
+        for dock in self._docks_beside(group):
+            dock.requestCloseDockWidget()
 
     def detach_current_tab(self) -> None:
         current = self.focused_pane()
@@ -618,7 +649,8 @@ class MainWindow(CustomTitleBarWindow):
             menu.popup(QCursor.pos() if is_clicked else current.mapToGlobal(QPoint(8, 8)))
 
     def _on_focus_changed(self, _old, new) -> None:
-        if new and new.dockManager() is self.dock_manager:
+        # The library tells every window of the focused pane, wherever that is.
+        if new and new in self._docks():
             self._last_focused = new.objectName()
             if isinstance(terminal := new.widget(), TerminalWidget):
                 terminal.focus_terminal()
@@ -651,6 +683,8 @@ class MainWindow(CustomTitleBarWindow):
         self.manager.window_closing(self, requested)
         for terminal in self.terminals():
             terminal.shutdown()
+        keep_until_destroyed(self.dock_manager, *self._docks(), *self.terminals())
+        keep_until_destroyed(self)
         # Also closes floating windows, which would keep the app running.
         self.dock_manager.deleteLater()
         super().closeEvent(event)

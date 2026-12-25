@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QLabel
 from roomterm import clicks, settings
 from roomterm.claude_sessions import ClaudeSession
 from roomterm.settings_dialog import SettingsDialog
-from common import OTHER, RIGHT, SHELL, TAB, docks, pane, titles
+from common import OTHER, RIGHT, SHELL, TAB, docks, group, pane, titles
 from qt_wait import pause, wait_until
 
 
@@ -20,7 +20,7 @@ def newest(window):
 def click_bar(dock, button, double=False):
     """Click right of the tabs."""
     bar = dock.dockAreaWidget().titleBar()
-    tabs = [d.tabWidget() for d in dock.dockAreaWidget().dockWidgets()]
+    tabs = [d.tabWidget() for d in group(dock)]
     right = max(tab.mapTo(bar, QPoint(tab.width(), 0)).x() for tab in tabs)
     target = bar.childAt(right + 40, bar.height() // 2)
     (QTest.mouseDClick if double else QTest.mouseClick)(target, button)
@@ -118,7 +118,7 @@ def test_actions_of_the_clicks_can_be_chosen(window, monkeypatch):
     click_tab(first, double=True)
     double_click_bar(first)
     assert len(docks(window)) == 2 and len(renamed) == 1
-    assert not first.dockAreaWidget().dockContainer().isFloating()  # As the library would.
+    assert not first.isFloating() and not second.isFloating()  # As the library would.
     click_tab(first)
     assert renamed == [first, first]
     middle_click_bar(first)
@@ -135,8 +135,8 @@ def test_actions_of_the_clicks_can_be_chosen(window, monkeypatch):
     click_tab(second)
     assert second.isFloating() and not first.isFloating()
     middle_click_bar(first)
-    assert first.dockAreaWidget().dockContainer().isFloating()
-    assert len(first.dockAreaWidget().dockWidgets()) == 2
+    assert first.floatingDockContainer()
+    assert len(group(first)) == 2
 
 
 def test_unknown_actions_in_the_settings_are_ignored():

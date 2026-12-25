@@ -12,7 +12,8 @@ from roomterm import elevation, settings, theme, toolbar
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.shortcuts import commands
 from common import (
-    OTHER, PROFILES, RIGHT, SHELL, TAB, actions, docks, focus, in_dialog, pane, toolbar_items,
+    OTHER, PROFILES, RIGHT, SHELL, TAB, actions, docks, focus, group, in_dialog, pane,
+    toolbar_items,
 )  # fmt: skip
 from qt_wait import pause, wait_until
 
@@ -151,14 +152,14 @@ def test_buttons_and_menu_for_groups_of_tabs(window):
         click(window, name)  # Nothing to do without a pane.
     for area in (TAB, TAB, RIGHT, RIGHT, RIGHT):
         window.add_pane(area)
-    group = [pane(window, 1), pane(window, 2)]
-    focus(window, group[0])
+    first = [pane(window, 1), pane(window, 2)]
+    focus(window, first[0])
     click(window, "Detach group")
-    assert wait_until(group[0].isInFloatingContainer)
-    assert group[0].dockAreaWidget().dockWidgets() == group
+    assert wait_until(first[0].isInFloatingContainer)
+    assert group(first[0]) == first
     focus(window, pane(window, 3))
     click(window, "Close group")
-    assert wait_until(lambda: docks(window) == [*group, pane(window, 4), pane(window, 5)])
+    assert wait_until(lambda: docks(window) == [*first, pane(window, 4), pane(window, 5)])
 
     bar = pane(window, 4).dockAreaWidget().titleBar()
     at = QPoint(bar.width() - 40, 10)
@@ -168,12 +169,12 @@ def test_buttons_and_menu_for_groups_of_tabs(window):
     assert list(actions(menu)) == ["Detach group", "Close group", "Close other groups"]
     actions(menu)["Close other groups"].trigger()  # Not the detached one.
     menu.close()
-    assert wait_until(lambda: docks(window) == [*group, pane(window, 4)])
-    focus(window, group[1])
+    assert wait_until(lambda: docks(window) == [*first, pane(window, 4)])
+    focus(window, first[1])
     click(window, "Close other groups")
     pause(20)
     assert len(docks(window)) == 3
-    assert "Close other groups" not in actions(window._create_bar_menu(group[1].dockAreaWidget()))
+    assert "Close other groups" not in actions(window._create_bar_menu(first[1].dockAreaWidget()))
 
 
 def test_menu_of_a_button(window):

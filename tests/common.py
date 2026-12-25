@@ -4,6 +4,7 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtWidgets import QApplication, QToolButton
 
+from roomterm.main_window import MainWindow
 from roomterm.profiles import ProfileSet, ShellProfile
 from qt_wait import pause, wait_until
 
@@ -18,7 +19,15 @@ PROFILES = ProfileSet([SHELL, OTHER], SHELL)
 
 
 def docks(window):
-    return list(window.dock_manager.dockWidgetsMap().values())
+    return window._docks()
+
+
+def group(dock):
+    """The panes whose tabs are together with this one. Not from the library: see
+    MainWindow._docks."""
+    windows = (w for w in QApplication.topLevelWidgets() if isinstance(w, MainWindow))
+    (window,) = (w for w in windows if dock in docks(w))
+    return window._docks_in(dock.dockAreaWidget())
 
 
 def titles(window):

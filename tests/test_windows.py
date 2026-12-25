@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from functools import partial
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -9,7 +10,7 @@ from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from roomterm import window_manager
+from roomterm import lifetime, window_manager
 from roomterm.session_store import load_session
 from roomterm.single_instance import SingleInstance
 from common import RIGHT, TAB, actions, docks, focus, pane, shells_run, titles
@@ -92,11 +93,29 @@ def test_each_window_has_its_own_focus_and_shortcuts(two):
         other = next(w for w in two.windows if w is not window)
         focus(window, pane(window, 1))
         assert QApplication.activeWindow() is window and two.windows[-1] is window
-        assert other.focused_pane().dockManager() is other.dock_manager
+        assert other.focused_pane() in docks(other)
         before, elsewhere = len(window.terminals()), len(other.terminals())
         QTest.keyClick(pane(window, 1).widget(), Qt.Key.Key_T, CTRL_SHIFT)
         assert wait_until(lambda: len(window.terminals()) == before + 1)
         assert len(other.terminals()) == elsewhere
+
+
+def test_new_pane_is_the_current_one_at_once(two):
+    for window in list(two.windows):  # Also in the one that is not active.
+        dock = window.add_pane(TAB)
+        assert window.focused_pane() is dock
+
+
+def test_what_is_closed_is_kept_only_until_it_is_destroyed(two):
+    first, second = two.windows
+    destroyed = []
+    dock = second.add_pane(TAB)
+    for name, thing in {"pane": dock, "window": first}.items():
+        thing.destroyed.connect(partial(destroyed.append, name))
+    dock.closeDockWidget()
+    first.close()
+    assert lifetime._kept
+    assert wait_until(lambda: sorted(destroyed) == ["pane", "window"] and not lifetime._kept)
 
 
 def test_shortcuts_work_in_a_detached_pane_also_when_restored(two, start):
