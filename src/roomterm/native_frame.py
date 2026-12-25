@@ -7,9 +7,10 @@ snapping, and the system menu stay native, as in Windows Terminal.
 from __future__ import annotations
 
 import ctypes
+import struct
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QPoint
+from PySide6.QtCore import QByteArray, QEvent, QPoint
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QMainWindow
 
@@ -32,6 +33,18 @@ SWP_FRAMECHANGED_ONLY = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_CAPTION_COLOR = 35
 
+
+class _WindowPlacement(ctypes.Structure):
+    _fields_ = [
+        ("length", wintypes.UINT),
+        ("flags", wintypes.UINT),
+        ("showCmd", wintypes.UINT),
+        ("ptMinPosition", wintypes.POINT),
+        ("ptMaxPosition", wintypes.POINT),
+        ("rcNormalPosition", wintypes.RECT),
+    ]
+
+
 _user32 = ctypes.WinDLL("user32")
 _user32.DefWindowProcW.argtypes = (
     wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
@@ -41,6 +54,7 @@ _user32.SetWindowPos.argtypes = (
     wintypes.HWND, wintypes.HWND, *(ctypes.c_int,) * 4, wintypes.UINT,
 )  # fmt: skip
 _user32.IsZoomed.argtypes = (wintypes.HWND,)
+_user32.GetWindowPlacement.argtypes = (wintypes.HWND, ctypes.POINTER(_WindowPlacement))
 _user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
 _user32.ScreenToClient.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
 _dwmapi = ctypes.WinDLL("dwmapi")
@@ -77,6 +91,25 @@ class CustomTitleBarWindow(QMainWindow):
         self.setMenuWidget(self.title_bar)
         # Recompute the frame now that nativeEvent() is in place.
         _user32.SetWindowPos(int(self.winId()), None, 0, 0, 0, 0, SWP_FRAMECHANGED_ONLY)
+
+    def saveGeometry(self) -> QByteArray:
+        """With the right normal size of a maximized window. Qt takes a frame off its top,
+        which is there only while it is maximized (`_remove_caption`). So the window would
+        get smaller each time it is restored."""
+        data = bytearray(super().saveGeometry().data())
+        normal = self.normalGeometry()
+        # The format is Qt's own: nothing is changed if that is not where it was found.
+        if self.isMaximized() and struct.unpack_from(">4i", data, 24) == normal.getCoords():
+            struct.pack_into(">i", data, 28, normal.bottom() + 1 - self._normal_height())
+        return QByteArray(bytes(data))
+
+    def _normal_height(self) -> int:
+        window = int(self.winId())
+        placement = _WindowPlacement(length=ctypes.sizeof(_WindowPlacement))
+        _user32.GetWindowPlacement(window, ctypes.byref(placement))
+        rect = placement.rcNormalPosition
+        height = rect.bottom - rect.top - _frame_thickness(window)  # At the bottom only.
+        return round(height / self.devicePixelRatioF())
 
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.WindowStateChange:

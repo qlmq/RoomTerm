@@ -119,6 +119,18 @@ def test_panes_open_without_a_usable_layout(start, path):
     assert not pane(window, 9).isClosed()
 
 
+def test_maximized_window_keeps_its_normal_size(window, reopen):
+    window.add_pane(TAB)
+    window.setGeometry(200, 160, 900, 600)
+    window.showMaximized()
+    for ms in (0, 50):  # Qt notices the frame only after a moment.
+        window = reopen(window)
+        pause(ms)
+        assert window.isMaximized()
+    window.showNormal()
+    assert wait_until(lambda: window.geometry().getRect() == (200, 160, 900, 600))
+
+
 def test_nothing_to_restore(start, path):
     manager = start()
     assert not manager.restore()
