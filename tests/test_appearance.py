@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QEnterEvent, QFontInfo
+from PySide6.QtGui import QEnterEvent
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel
 
 from roomterm import settings, theme
@@ -18,7 +18,7 @@ from roomterm.appearance import (
     text_families,
 )
 from roomterm.settings_dialog import SettingsDialog
-from common import RIGHT, TAB, in_dialog, pixel
+from common import RIGHT, TAB, in_dialog, pixel, shown_font
 from qt_wait import pause, wait_until
 
 
@@ -134,7 +134,7 @@ def test_scheme_colors_the_whole_window(window):
         pause(100)
         chrome = COLOR_SCHEMES[name]["window"]["background"]
         assert theme.colors().chrome == chrome
-        assert window.dock_manager.styleSheet() == theme.dock_style(TabStyle())
+        assert window.dock_manager.styleSheet() == theme.dock_style(TabStyle(), theme.colors())
         for widget in (window.title_bar, window.dock_manager.openedDockAreas()[0].titleBar()):
             assert pixel(widget, widget.width() // 2, 4) == chrome
 
@@ -149,13 +149,6 @@ def test_rows_of_the_settings_lists_do_not_overlap(window):
         pause(20)
         rows = [view.visualItemRect(view.item(row)) for row in range(view.count())]
         assert all(a.bottom() < b.top() for a, b in zip(rows, rows[1:])), index
-
-
-def shown_font(widget):
-    """What the widget is really shown in."""
-    widget.ensurePolished()
-    font = QFontInfo(widget.font())
-    return font.family(), round(font.pointSizeF())
 
 
 def tab_font(dock):

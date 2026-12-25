@@ -408,9 +408,11 @@ class WindowManager(QObject):
         }
         return [shells[pid] for pid, claude in find_sessions(shells).items() if claude.is_busy]
 
-    def take_terminal(self) -> TerminalWidget:
+    def take_terminal(self, appearance: Appearance) -> TerminalWidget:
         """A terminal for a new pane, made in advance if possible."""
-        terminal = self._spare or TerminalWidget(self.appearance)
+        terminal = self._spare or TerminalWidget(appearance)
+        if self._spare and appearance != self.appearance:  # In a window with its own colors.
+            terminal.set_appearance(appearance)
         self._spare = None
         self._spare_timer.start()
         return terminal

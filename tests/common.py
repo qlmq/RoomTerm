@@ -2,6 +2,7 @@
 
 import PySide6QtAds as ads
 from PySide6.QtCore import QPoint, QTimer
+from PySide6.QtGui import QFontInfo
 from PySide6.QtWidgets import QApplication, QToolButton
 
 from roomterm.main_window import MainWindow
@@ -64,6 +65,13 @@ def toolbar_items(window):
 
 def pixel(widget, x, y):
     return widget.grab().toImage().pixelColor(QPoint(x, y)).name()
+
+
+def shown_font(widget):
+    """What the widget is really shown in."""
+    widget.ensurePolished()
+    font = QFontInfo(widget.font())
+    return font.family(), round(font.pointSizeF())
 
 
 def shells_run(window):

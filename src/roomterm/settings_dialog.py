@@ -34,7 +34,6 @@ from PySide6.QtWidgets import (
 
 from roomterm import clicks, i18n, settings, shortcuts, theme, toolbar
 from roomterm.appearance import (
-    COLOR_SCHEMES,
     MAX_FONT_SIZE,
     MAX_TAB_FONT_SIZE,
     MAX_TAB_HEIGHT,
@@ -43,7 +42,6 @@ from roomterm.appearance import (
     MIN_TAB_HEIGHT,
     Appearance,
     TabStyle,
-    is_dark,
     load_appearance,
     monospaced_families,
     text_families,
@@ -51,6 +49,7 @@ from roomterm.appearance import (
 from roomterm.i18n import tr
 from roomterm.native_frame import set_caption_color
 from roomterm.profiles import ProfileSet
+from roomterm.scheme_list import STYLE_DELAY_MS, SchemeList
 from roomterm.terminal_widget import TerminalPreview
 
 
@@ -138,14 +137,7 @@ class AppearancePage(SettingsPage):
         self.title = tr("Appearance")
         self._saved = saved
 
-        self.schemes = QListWidget()
-        self.schemes.setObjectName("schemes")
-        self.schemes.setIconSize(theme.SCHEME_ICON_SIZE)
-        self._add_schemes(tr("Dark"), [n for n in COLOR_SCHEMES if is_dark(n)])
-        self._add_schemes(tr("Light"), [n for n in COLOR_SCHEMES if not is_dark(n)])
-        for row in range(self.schemes.count()):
-            if self.schemes.item(row).data(Qt.ItemDataRole.UserRole) == saved.color_scheme:
-                self.schemes.setCurrentRow(row)
+        self.schemes = SchemeList(saved.color_scheme)
         self.preview = TerminalPreview(saved, _PREVIEW_TEXT)
 
         self.font_family = _FontBox(monospaced_families(), saved.font_family)
@@ -227,26 +219,11 @@ class AppearancePage(SettingsPage):
         ):
             changed.connect(lambda: self.preview.set_appearance(self.chosen()))
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        self.schemes.scrollToItem(
-            self.schemes.currentItem(), QListWidget.ScrollHint.PositionAtCenter
-        )
-
-    def _add_schemes(self, heading: str, names: list[str]) -> None:
-        QListWidgetItem(heading, self.schemes).setFlags(Qt.ItemFlag.NoItemFlags)
-        default = Appearance().color_scheme
-        for name in sorted(names, key=lambda name: (name != default, name)):
-            text = tr("{name} (default)").format(name=name) if name == default else name
-            item = QListWidgetItem(theme.scheme_icon(COLOR_SCHEMES[name]), text, self.schemes)
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            item.setSizeHint(QSize(0, 28))
-
     def style(self) -> Appearance:
         """What to try on the windows."""
         return replace(
             self._saved,
-            color_scheme=self.schemes.currentItem().data(Qt.ItemDataRole.UserRole),
+            color_scheme=self.schemes.scheme(),
             ui_font_family=self.ui_font_family.currentData(),
             ui_font_size=self.ui_font_size.value(),
             tabs=TabStyle(

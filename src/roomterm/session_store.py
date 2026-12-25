@@ -36,6 +36,7 @@ class SavedWindow:
     session: str | None = None
     slot: int = 0
     name: str = ""  # Empty unless the user chose one.
+    color_scheme: str = ""  # Empty for that from the settings.
 
 
 def save_session(path: Path, windows: list[SavedWindow]) -> None:
@@ -75,6 +76,7 @@ def window_to_json(window: SavedWindow) -> dict:
         "session": window.session,
         "slot": window.slot,
         "name": window.name,
+        "color_scheme": window.color_scheme,
     }
 
 
@@ -91,6 +93,7 @@ def window_from_json(data: dict) -> SavedWindow:
         session=data.get("session"),
         slot=int(data.get("slot", 0)),
         name=str(data.get("name", "")),
+        color_scheme=str(data.get("color_scheme", "")),
     )
 
 

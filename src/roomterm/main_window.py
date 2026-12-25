@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Callable
 from ctypes import wintypes
+from dataclasses import replace
 from functools import partial
 from itertools import count
 from typing import TYPE_CHECKING
@@ -24,12 +25,13 @@ from PySide6.QtWidgets import (
 )
 
 from roomterm import elevation, settings, theme, toolbar
-from roomterm.appearance import Appearance
+from roomterm.appearance import COLOR_SCHEMES, Appearance, is_dark
 from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
 from roomterm.lifetime import keep_until_destroyed
 from roomterm.native_frame import CustomTitleBarWindow, set_caption_color
 from roomterm.profiles import ShellProfile
+from roomterm.scheme_list import SchemePopup
 from roomterm.session_store import SavedPane, SavedWindow, describe, is_automatic
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.shortcuts import commands
@@ -57,6 +59,9 @@ class MainWindow(CustomTitleBarWindow):
         self.slot = 0
         self._session_name = ""
         self.name = ""  # Empty unless the user chose one.
+        self.color_scheme = ""  # Empty for that from the settings.
+        self.appearance = manager.appearance  # With what is shown here.
+        self.colors = theme.colors()
         self._shown_style: tuple | None = None
         self._update_title()
         self.resize(1200, 700)
@@ -65,9 +70,7 @@ class MainWindow(CustomTitleBarWindow):
         self.dock_manager.focusedDockWidgetChanged.connect(self._on_focus_changed)
         self.dock_manager.floatingWidgetCreated.connect(self._on_floating_created)
         self.dock_manager.installEventFilter(self)
-        self.dock_manager.dockAreaCreated.connect(
-            lambda area: area.titleBar().installEventFilter(self)
-        )
+        self.dock_manager.dockAreaCreated.connect(self._on_area_created)
 
         handlers = {
             "new_tab": lambda: self.add_pane(ads.CenterDockWidgetArea),
@@ -82,6 +85,7 @@ class MainWindow(CustomTitleBarWindow):
             "move_tab": self._show_move_menu,
             "detach_tab": self.detach_current_tab,
             "detach_group": partial(self._on_group, ads.CDockAreaWidget.setFloating),
+            "color_scheme": self._show_schemes,
             "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
             "sessions": lambda: manager.show_sessions(self),
@@ -100,7 +104,9 @@ class MainWindow(CustomTitleBarWindow):
             self._commands[command.id] = action
         app_menu = QMenu(self)
         # The settings are also here because their button can be removed.
-        for command in ("rename_window", "sessions", "reopen_elevated", "settings"):
+        for command in (
+            "rename_window", "sessions", "reopen_elevated", "color_scheme", "settings",
+        ):  # fmt: skip
             app_menu.addAction(self._commands[command])
         app_menu.addSeparator()
         for command in ("restart", "quit"):
@@ -114,8 +120,13 @@ class MainWindow(CustomTitleBarWindow):
         self.show_toolbar()
         self.show_appearance(manager.appearance)
 
+    def _on_area_created(self, area: ads.CDockAreaWidget) -> None:
+        bar = area.titleBar()
+        bar.installEventFilter(self)
+        theme.refresh_dock_icons(bar, self.colors)  # The library has those in use.
+
     def _on_floating_created(self, floating: ads.CFloatingDockContainer) -> None:
-        set_caption_color(int(floating.winId()), theme.colors().chrome)
+        set_caption_color(int(floating.winId()), self.colors.chrome)
         floating.addActions(self.actions())  # The shortcuts.
         if self.manager.is_elevated:
             # The library sets the title to that of the tab, now and later.
@@ -124,28 +135,50 @@ class MainWindow(CustomTitleBarWindow):
             )
 
     def show_appearance(self, appearance: Appearance) -> None:
-        """Take over the appearance. `theme` has its colors and font already."""
+        """Take over the appearance, except for the colors if the window has its own.
+        `theme` has the others and the font already."""
+        # Of the app, and by that of the native title bars.
+        is_app_dark = is_dark(appearance.color_scheme)
+        scheme = self.color_scheme or appearance.color_scheme
+        self.appearance = appearance = replace(appearance, color_scheme=scheme)
         for terminal in self.terminals():
             terminal.set_appearance(appearance)
-        style = appearance.color_scheme, appearance.tabs, appearance.ui_font_family
+        style = (
+            self.color_scheme, scheme, is_app_dark, appearance.tabs, appearance.ui_font_family,
+        )  # fmt: skip
         if style == self._shown_style:
             return
         self._shown_style = style
-        # When the window turns from light to dark or back, the docking library loads
-        # its own style in an event posted to the window: let it, before setting ours.
+        self.colors = theme.Colors.of(scheme)
+        if self.color_scheme:
+            self.setStyleSheet(theme.own_style(self.colors))
+        elif self.styleSheet():
+            self.setStyleSheet("")
+        # When the app turns from light to dark or back, the docking library loads its
+        # own style in an event posted to the window: let it, before setting ours.
         if handle := self.windowHandle():
             QCoreApplication.sendPostedEvents(handle)
-        self.dock_manager.setStyleSheet(theme.dock_style(appearance.tabs))
-        for floating in self.dock_manager.floatingWidgets():
-            set_caption_color(int(floating.winId()), theme.colors().chrome)
-        theme.refresh_dock_icons(self.dock_manager)
+        self.dock_manager.setStyleSheet(theme.dock_style(appearance.tabs, self.colors))
+        self._color_captions()
+        # Once more: Qt makes all of them light or dark as the app, in a later event.
+        QTimer.singleShot(0, self, self._color_captions)
+        theme.refresh_dock_icons(self.dock_manager, self.colors)
         for dock in self._docks():
             tab = dock.tabWidget()
             tab.setActiveTab(tab.isActiveTab())  # Has it look at the library's flags.
             self._show_close_button(tab, tab.underMouse())
-        self.title_bar.refresh_icons()
+        self.title_bar.refresh_icons(self.colors)
         for command, action in self._commands.items():
-            action.setIcon(theme.icon(toolbar.icon_name(command)))
+            action.setIcon(theme.icon(toolbar.icon_name(command), self.colors))
+
+    def _color_captions(self) -> None:
+        for floating in self.dock_manager.floatingWidgets():
+            set_caption_color(int(floating.winId()), self.colors.chrome)
+
+    def show_scheme(self, scheme: str) -> None:
+        """Give this window its own color scheme, or with "" that from the settings."""
+        self.color_scheme = scheme
+        self.show_appearance(self.manager.appearance)
 
     def show_shortcuts(self, shortcuts: dict[str, QKeySequence]) -> None:
         for command, keys in shortcuts.items():
@@ -206,7 +239,7 @@ class MainWindow(CustomTitleBarWindow):
         )
         if not elevation.is_admin():
             menu.addAction(
-                theme.icon("shield"), tr("Open as administrator"),
+                theme.icon("shield", self.colors), tr("Open as administrator"),
                 partial(self.manager.open_elevated, self, profile),
             )  # fmt: skip
         menu.addSeparator()
@@ -234,6 +267,19 @@ class MainWindow(CustomTitleBarWindow):
             QMessageBox.warning(self, "RoomTerm", message)
             return
         self.manager.show_toolbar(left)
+
+    def _show_schemes(self) -> None:
+        default = self.manager.appearance.color_scheme
+        popup = SchemePopup(self, self.color_scheme, default)
+        popup.show_colors(self.colors)
+
+        def show(scheme: str) -> None:
+            self.show_scheme(scheme)
+            popup.show_colors(self.colors)
+
+        popup.tried.connect(show)
+        popup.kept.connect(lambda: self.manager.autosave())
+        popup.open_at(self.title_bar.place_below(self._commands["color_scheme"]))
 
     def open_settings(self, on_toolbar: bool = False) -> None:
         dialog = SettingsDialog(self, self.manager.profiles)
@@ -385,6 +431,7 @@ class MainWindow(CustomTitleBarWindow):
         terminal.finished.disconnect()  # It would close the pane here.
         self.dock_manager.removeDockWidget(dock)
         dock.deleteLater()
+        terminal.set_appearance(target.appearance)
         title = target._title_from_elsewhere(title, terminal.profile)
         target._insert_pane(ads.CenterDockWidgetArea, target.focused_pane(), title, terminal)
         target.show()
@@ -509,6 +556,7 @@ class MainWindow(CustomTitleBarWindow):
     def _create_tab_menu(self, tab: ads.CDockWidgetTab) -> QMenu:
         """The library's menu with our actions added."""
         menu = tab.buildContextMenu(None)
+        menu.setStyleSheet(self.styleSheet())  # It is not a child of the window.
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         first = menu.actions()[0]
         dock = self._dock_of(tab)
@@ -548,7 +596,7 @@ class MainWindow(CustomTitleBarWindow):
     def _start_terminal(
         self, profile: ShellProfile, cwd: str | None = None, command: str | None = None
     ) -> TerminalWidget:
-        terminal = self.manager.take_terminal()
+        terminal = self.manager.take_terminal(self.appearance)
         terminal.run(profile, cwd, command)
         return terminal
 
@@ -563,6 +611,7 @@ class MainWindow(CustomTitleBarWindow):
         dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
         dock.closeRequested.connect(partial(self._on_close_requested, dock))
         dock.tabWidget().installEventFilter(self)
+        theme.refresh_dock_icons(dock.tabWidget(), self.colors)
         self._show_close_button(dock.tabWidget(), False)
         dock.closed.connect(partial(self._on_pane_closed, dock))
         terminal.finished.connect(lambda code: code == 0 and dock.closeDockWidget())
@@ -597,6 +646,8 @@ class MainWindow(CustomTitleBarWindow):
         """Reopen the saved panes, each with a new shell."""
         self.name = saved.name
         self._update_title()
+        if saved.color_scheme in COLOR_SCHEMES:
+            self.show_scheme(saved.color_scheme)
         self.restoreGeometry(saved.geometry)
         for pane in saved.panes:
             profile = self.manager.profiles.find(pane.profile)
@@ -630,6 +681,7 @@ class MainWindow(CustomTitleBarWindow):
             session=self.session,
             slot=self.slot,
             name=self.name,
+            color_scheme=self.color_scheme,
         )
 
     @staticmethod

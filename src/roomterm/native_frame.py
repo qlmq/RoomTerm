@@ -10,6 +10,7 @@ import ctypes
 from ctypes import wintypes
 
 from PySide6.QtCore import QEvent, QPoint
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QMainWindow
 
 from roomterm.title_bar import TitleBar
@@ -28,6 +29,7 @@ HTTOP = 12
 SM_CYSIZEFRAME = 33
 SM_CXPADDEDBORDER = 92
 SWP_FRAMECHANGED_ONLY = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_CAPTION_COLOR = 35
 
 _user32 = ctypes.WinDLL("user32")
@@ -50,8 +52,14 @@ _dwmapi.DwmSetWindowAttribute.argtypes = (
 def set_caption_color(hwnd: int, color: str) -> None:
     """Color a native title bar (Windows 11; ignored on Windows 10)."""
     red, green, blue = bytes.fromhex(color.removeprefix("#"))
-    value = wintypes.DWORD(red | green << 8 | blue << 16)
-    _dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ctypes.byref(value), 4)
+    # Its text and buttons are light or dark. Qt chooses that for all windows alike.
+    is_dark = QColor(color).lightnessF() < 0.5
+    for attribute, number in (
+        (DWMWA_USE_IMMERSIVE_DARK_MODE, is_dark),
+        (DWMWA_CAPTION_COLOR, red | green << 8 | blue << 16),
+    ):
+        value = wintypes.DWORD(number)
+        _dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(value), 4)
 
 
 def _frame_thickness(hwnd: int) -> int:

@@ -1,7 +1,11 @@
-"""Colors, icons and style sheets for everything outside the terminal itself."""
+"""Colors, icons and style sheets for everything outside the terminal itself.
+
+The colors in use are those from the settings. Windows with a color scheme of their own ask
+for everything in its colors instead."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -84,7 +88,7 @@ _fonts = _FONTS
 
 
 def colors() -> Colors:
-    """The colors in use."""
+    """The colors in use, except in windows with their own."""
     return _colors
 
 
@@ -114,9 +118,8 @@ QToolTip {{
 """
 
 
-def dock_style(tabs: TabStyle) -> str:
-    """For the docking area, in the colors and font last applied."""
-    c = _colors
+def dock_style(tabs: TabStyle, c: Colors) -> str:
+    """For the docking area, in the font last applied."""
     fonts = ", ".join(_quoted(name) for name in _with_fallback(tabs.font_family, *_fonts))
     height = tabs.height - 2  # Without the border.
     return f"""
@@ -180,6 +183,35 @@ QMenu::separator {{ height: 1px; background: {c.border}; margin: 4px 8px; }}
 """
 
 
+def schemes_style(c: Colors) -> str:
+    """For the list of the color schemes."""
+    return f"""
+#schemes {{ background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0; }}
+#schemes::item {{ padding: 0 6px; color: {c.text}; }}
+#schemes::item:hover {{ background: {c.pressed}; }}
+#schemes::item:selected {{ background: {c.hover}; color: {c.text}; }}
+#schemes::item:disabled {{ background: transparent; color: {c.muted}; }}
+"""
+
+
+def scroll_bar_style(c: Colors) -> str:
+    """Windows would draw it light or dark by the colors of the app, not by these."""
+    return f"""
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
+QScrollBar::handle:vertical {{
+    background: {_translucent(c.text, 0.3)}; border-radius: 3px; min-height: 24px; margin: 2px;
+}}
+QScrollBar::handle:vertical:hover {{ background: {_translucent(c.text, 0.5)}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+"""
+
+
+def own_style(c: Colors) -> str:
+    """For a window with its own colors."""
+    return _window_style(c) + _menu_style(c)
+
+
 def _dialog_style(c: Colors, font_size: int) -> str:
     return f"""
 QDialog {{ background: {c.dialog}; }}
@@ -189,11 +221,6 @@ QDialog {{ background: {c.dialog}; }}
 #sidebar::item {{ padding: 0 10px; margin: 1px 0; border-radius: 6px; color: {c.text}; }}
 #sidebar::item:hover {{ background: {c.pressed}; }}
 #sidebar::item:selected {{ background: {c.hover}; color: {c.text}; }}
-#schemes {{ background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0; }}
-#schemes::item {{ padding: 0 6px; color: {c.text}; }}
-#schemes::item:hover {{ background: {c.pressed}; }}
-#schemes::item:selected {{ background: {c.hover}; color: {c.text}; }}
-#schemes::item:disabled {{ background: transparent; color: {c.muted}; }}
 #buttons {{ background: {c.chrome}; border: 1px solid {c.border}; border-radius: 6px; outline: 0; }}
 #buttons::item {{ padding: 0 6px; color: {c.text}; }}
 #buttons::item:hover {{ background: {c.pressed}; }}
@@ -280,19 +307,25 @@ def scheme_icon(scheme: dict[str, Any]) -> QIcon:
     return result
 
 
-def icon(name: str) -> QIcon:
-    """An icon from icons/, with its placeholder colors replaced by the scheme's."""
+def icon(name: str, c: Colors | None = None) -> QIcon:
+    """An icon from icons/, with its placeholder colors replaced by these, or by those in
+    use. That of the app, for the taskbar, and those of the shells stay as they are."""
     svg = (_ICONS / f"{name}.svg").read_text(encoding="utf-8")
     if name != "app" and not name.startswith("shell-"):
-        svg = svg.replace("#d0d0d0", _colors.icon).replace("#4cc2ff", _colors.accent)
+        svg = _recolored(svg, c or _colors)
     return QIcon(_render(svg))  # A copy: the docking library deletes those it is given.
 
 
-def logo() -> QIcon:
-    """The app icon for the title bar, in the scheme's colors."""
-    svg = (_ICONS / "app.svg").read_text(encoding="utf-8")
-    svg = svg.replace("#f0f0f0", _colors.text).replace("#4cc2ff", _colors.accent)
-    return _render(svg.replace("#7d8790", _colors.muted))
+def logo(c: Colors) -> QIcon:
+    """The app icon for the title bar, in these colors."""
+    return _render(_recolored((_ICONS / "app.svg").read_text(encoding="utf-8"), c))
+
+
+def _recolored(svg: str, c: Colors) -> str:
+    shown = {
+        "#d0d0d0": c.icon, "#4cc2ff": c.accent, "#f0f0f0": c.text, "#7d8790": c.muted,
+    }  # fmt: skip
+    return re.sub("|".join(shown), lambda found: shown[found[0]], svg)
 
 
 @cache
@@ -342,7 +375,9 @@ def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
     font.setFamilies(_fonts)
     font.setPointSizeF(appearance.ui_font_size)
     app.setFont(font)
-    app.setStyleSheet(_window_style(c) + _menu_style(c) + _dialog_style(c, appearance.ui_font_size))
+    app.setStyleSheet(
+        own_style(c) + schemes_style(c) + _dialog_style(c, appearance.ui_font_size)
+    )
     # Once more: the first style sheet gives menus and lists the fonts of Windows. Setting
     # the font only here would not reach the widgets of an open dialog.
     app.setFont(font)
@@ -352,7 +387,7 @@ def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
         ads.CDockManager.iconProvider().registerCustomIcon(kind, icon(name))
 
 
-def refresh_dock_icons(docks: QWidget) -> None:
+def refresh_dock_icons(docks: QWidget, c: Colors) -> None:
     for object_name, (_, name) in _DOCK_ICONS.items():
         for button in docks.findChildren(QAbstractButton, object_name):
-            button.setIcon(icon(name))
+            button.setIcon(icon(name, c))

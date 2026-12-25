@@ -54,15 +54,16 @@ class TitleBar(QWidget):
         layout.addSpacing(6)
         for button in (self._minimize, self.maximize_button, self._close):
             layout.addWidget(button)
-        self.refresh_icons()
+        self.refresh_icons(theme.colors())
 
-    def refresh_icons(self) -> None:
-        """Take the bar's own icons from the theme again after it changed."""
-        self._logo.setIcon(theme.logo())
-        self._shield.setPixmap(theme.icon("shield").pixmap(16))
-        self._minimize.setIcon(theme.icon("minimize"))
-        self._close.setIcon(theme.icon("close"))
-        self.toolbar.more.setIcon(theme.icon("tabs-menu"))
+    def refresh_icons(self, colors: theme.Colors) -> None:
+        """Show the bar's own icons in these colors."""
+        self._colors = colors  # For the icon that changes later.
+        self._logo.setIcon(theme.logo(colors))
+        self._shield.setPixmap(theme.icon("shield", colors).pixmap(16))
+        self._minimize.setIcon(theme.icon("minimize", colors))
+        self._close.setIcon(theme.icon("close", colors))
+        self.toolbar.more.setIcon(theme.icon("tabs-menu", colors))
         self.update_maximize_icon()
 
     def show_shield(self) -> None:
@@ -97,7 +98,14 @@ class TitleBar(QWidget):
 
     def update_maximize_icon(self) -> None:
         name = "restore" if self._window.isMaximized() else "maximize"
-        self.maximize_button.setIcon(theme.icon(name))
+        self.maximize_button.setIcon(theme.icon(name, self._colors))
+
+    def place_below(self, action: QAction) -> QPoint:
+        """The global position under its button, or under the logo if it has none now."""
+        buttons = [item for item in self.toolbar.items if isinstance(item, QToolButton)]
+        shown = (b for b in buttons if b.defaultAction() is action and b.isVisible())
+        button = next(shown, self._logo)
+        return button.mapToGlobal(QPoint(0, button.height() + 2))
 
     def _window_button(self, tooltip: str, handler) -> QToolButton:
         button = QToolButton()

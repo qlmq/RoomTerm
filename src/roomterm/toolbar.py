@@ -20,7 +20,7 @@ SPACE = "space"  # Takes all the room there is: what follows is at the right.
 GAPS = (SEPARATOR, SPACE)
 
 _SHELL = "shell:"
-_TOOLS = (SEPARATOR, "split_right", "split_down", SPACE, "settings")
+_TOOLS = (SEPARATOR, "split_right", "split_down", SPACE, "color_scheme", "settings")
 
 
 def shell_button(shell: str) -> str:

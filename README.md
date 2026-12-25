@@ -129,13 +129,15 @@ To know about the conversations and what Claude Code is doing, RoomTerm reads th
 
 All of this is on the "Appearance" page of the settings, with a preview:
 
-- Color scheme: for the whole window.
+- Color scheme: for all windows, except those with their own.
 - Terminal, what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
 - Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
 
 The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.
 
 There are 60 color schemes: Campbell, the default of Windows Terminal and of RoomTerm, and others such as Nord, Catppuccin, Dracula, GitHub and Nightfox. They color not only the terminal but also the title bar, tabs, menus and settings. Text too close to its background is adjusted to stay readable.
+
+To tell windows apart, give each its own color scheme, with the button beside the settings or "Color scheme..." in the menu of the icon at the top left. Each one you select in the list is shown on the window at once. Enter or a click elsewhere keeps it, Esc goes back. The window has its color scheme again when it is restored, until you choose "Same as in the settings".
 
 To add a color scheme, add it to `src/roomterm/color_schemes.json` in the same format (`window` has the colors outside the terminal).
 
@@ -190,6 +192,7 @@ The main files in `src/roomterm/`:
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
 - `appearance.py`, `color_schemes.json`: font, colors, cursor and tabs
 - `theme.py`, `icons/`: colors, styles and icons outside the terminal
+- `scheme_list.py`: the list of the color schemes, in the settings and for a single window
 - `i18n.py`, `translations/`: translations
 - `session_store.py`: saves and loads the layout
 - `session_library.py`, `session_dialog.py`: named and automatic sessions, and the session manager

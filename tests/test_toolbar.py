@@ -18,7 +18,8 @@ from common import (
 from qt_wait import pause, wait_until
 
 DEFAULT = [
-    "shell:Shell", "shell:Other", "separator", "split_right", "split_down", "space", "settings",
+    "shell:Shell", "shell:Other", "separator", "split_right", "split_down", "space",
+    "color_scheme", "settings",
 ]  # fmt: skip
 
 
@@ -205,7 +206,7 @@ def test_dragging_in_the_settings(window, page):
     drop(page.others, "Quit RoomTerm", page.others, 0)  # Has no order of its own.
     expected = [
         "settings", "new_tab", "shell:Other", "shell:Shell", "separator", "split_right", "space",
-        "separator",
+        "color_scheme", "separator",
     ]  # fmt: skip
     assert page.buttons() == window.manager.toolbar == expected
     assert list(toolbar_items(window))[:4] == ["Settings", "New tab", "Other", "Shell"]
