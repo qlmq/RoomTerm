@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from ctypes import wintypes
 from dataclasses import replace
 from functools import partial
@@ -17,12 +18,15 @@ from PySide6.QtGui import QAction, QCursor, QKeySequence, QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
+    QBoxLayout,
     QGraphicsOpacityEffect,
     QInputDialog,
     QMenu,
     QMessageBox,
+    QSplitter,
     QWidget,
 )
+from shiboken6 import getCppPointer
 
 from roomterm import elevation, settings, theme, toolbar
 from roomterm.appearance import COLOR_SCHEMES, Appearance, is_dark
@@ -35,6 +39,7 @@ from roomterm.scheme_list import SchemePopup
 from roomterm.session_store import SavedPane, SavedWindow, describe, is_automatic
 from roomterm.settings_dialog import SettingsDialog
 from roomterm.shortcuts import commands
+from roomterm.tab_list import DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_WIDTH, Entry, TabList
 from roomterm.terminal_widget import TerminalWidget
 from roomterm.title_bar import command_button, separator, shell_button, space
 
@@ -42,6 +47,13 @@ if TYPE_CHECKING:
     from roomterm.window_manager import WindowManager
 
 MAX_CLOSED_PANES = 20
+_OPPOSITE = {
+    ads.LeftDockWidgetArea: ads.RightDockWidgetArea,
+    ads.RightDockWidgetArea: ads.LeftDockWidgetArea,
+    ads.TopDockWidgetArea: ads.BottomDockWidgetArea,
+    ads.BottomDockWidgetArea: ads.TopDockWidgetArea,
+}
+QWIDGETSIZE_MAX = (1 << 24) - 1  # Qt's own name for no limit.
 
 WM_QUERYENDSESSION, WM_ENDSESSION = 0x0011, 0x0016
 
@@ -60,6 +72,10 @@ class MainWindow(CustomTitleBarWindow):
         self._session_name = ""
         self.name = ""  # Empty unless the user chose one.
         self.color_scheme = ""  # Empty for that from the settings.
+        self.has_list: bool | None = None  # The tab list. None for the settings.
+        # Of the list, as last seen: beside the panes, and above or below them.
+        self._list_width = max(settings.get(settings.TAB_LIST_WIDTH, DEFAULT_WIDTH), MIN_WIDTH)
+        self._list_height = DEFAULT_HEIGHT
         self.appearance = manager.appearance  # With what is shown here.
         self.colors = theme.colors()
         self._shown_style: tuple | None = None
@@ -71,6 +87,7 @@ class MainWindow(CustomTitleBarWindow):
         self.dock_manager.floatingWidgetCreated.connect(self._on_floating_created)
         self.dock_manager.installEventFilter(self)
         self.dock_manager.dockAreaCreated.connect(self._on_area_created)
+        self._create_tab_list()
 
         handlers = {
             "new_tab": lambda: self.add_pane(ads.CenterDockWidgetArea),
@@ -85,6 +102,7 @@ class MainWindow(CustomTitleBarWindow):
             "move_tab": self._show_move_menu,
             "detach_tab": self.detach_current_tab,
             "detach_group": partial(self._on_group, ads.CDockAreaWidget.setFloating),
+            "tab_list": self.toggle_tab_list,
             "color_scheme": self._show_schemes,
             "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
@@ -102,10 +120,11 @@ class MainWindow(CustomTitleBarWindow):
             action.triggered.connect(handlers[command.id])
             self.addAction(action)
             self._commands[command.id] = action
+        self._commands["tab_list"].setCheckable(True)
         app_menu = QMenu(self)
         # The settings are also here because their button can be removed.
         for command in (
-            "rename_window", "sessions", "reopen_elevated", "color_scheme", "settings",
+            "rename_window", "sessions", "reopen_elevated", "tab_list", "color_scheme", "settings",
         ):  # fmt: skip
             app_menu.addAction(self._commands[command])
         app_menu.addSeparator()
@@ -120,14 +139,210 @@ class MainWindow(CustomTitleBarWindow):
         self.show_toolbar()
         self.show_appearance(manager.appearance)
 
+    def _create_tab_list(self) -> None:
+        self.tab_list = listed = TabList(self._create_drag_preview)
+        listed.chosen.connect(self._on_listed_chosen)
+        listed.close_requested.connect(lambda pane: self._pane(pane).requestCloseDockWidget())
+        listed.clicked_specially.connect(self._on_list_clicked)
+        listed.menu_requested.connect(self._show_list_menu)
+        listed.moved.connect(self._move_in_list)
+        listed.dropped.connect(self._on_listed_chosen)
+        # A docking pane like the others, to be moved like them. Its tab is its heading.
+        self._list_dock = dock = ads.CDockWidget(self.dock_manager, tr("Tab list"))
+        dock.setObjectName("tab-list")
+        dock.setWidget(listed, ads.CDockWidget.ForceNoScrollArea)
+        dock.setFeature(ads.CDockWidget.DockWidgetFocusable, False)
+        dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
+        dock.closeRequested.connect(self.toggle_tab_list)
+        dock.topLevelChanged.connect(self._refresh_tab_list_soon)
+        self._list_tab = dock.tabWidget()
+        self._list_tab.setObjectName("listHeading")  # For the style.
+        # Not hidden, as the library would show it again.
+        self._list_tab.findChild(QAbstractButton, "tabCloseButton").setFixedSize(0, 0)
+        self._list_tab.installEventFilter(self)
+        self._list_side = ads.LeftDockWidgetArea  # Where it is, seen from the panes.
+        self._list_spot: tuple | None = None  # To notice when it is somewhere else.
+        # Several things change at once, and the library is not done with them yet.
+        self._list_timer = QTimer(self, singleShot=True, interval=0)
+        self._list_timer.timeout.connect(self._refresh_tab_list)
+        for changed in (
+            self.dock_manager.dockWidgetAdded,
+            self.dock_manager.dockWidgetRemoved,
+            self.dock_manager.dockAreasAdded,
+            self.dock_manager.dockAreasRemoved,
+            self.dock_manager.focusedDockWidgetChanged,
+        ):
+            changed.connect(self._refresh_tab_list_soon)
+        self.dock_manager.addDockWidget(ads.LeftDockWidgetArea, dock)
+        dock.toggleView(False)
+
+    def _refresh_tab_list_soon(self, *_) -> None:
+        if not self._closing:
+            self._list_timer.start()
+
+    def _refresh_tab_list(self) -> None:
+        if self._closing:
+            return
+        self._arrange_list()
+        if self._list_dock.isClosed():
+            return
+        focused = self.focused_pane()
+        self.tab_list.show_groups([
+            [
+                Entry(
+                    dock.objectName(), dock.windowTitle(), dock.icon(),
+                    dock.isCurrentTab(), dock is focused,
+                )
+                for dock in group
+            ]
+            for group in self._groups()
+        ], self.manager.appearance.tabs)  # fmt: skip
+
+    def _arrange_list(self) -> None:
+        """Keep the list in a place of its own, and in its size when others come and go."""
+        dock = self._list_dock
+        area = dock.dockAreaWidget()
+        if area is None:
+            return
+        if self._docks_in(area):  # Dropped among the tabs of panes: it goes beside them.
+            self.dock_manager.addDockWidget(ads.LeftDockWidgetArea, dock, area)
+            area = dock.dockAreaWidget()
+        area.setAllowedAreas(ads.OuterDockAreas)  # No panes as tabs with it.
+        self._place_tabs(area)
+        splitter = None if dock.isInFloatingContainer() else self._splitter_of(area)
+        if splitter is None or splitter.count() < 2 or dock.isClosed():
+            self._list_spot = None
+            return
+        index, sizes = splitter.indexOf(area), splitter.sizes()
+        is_beside = splitter.orientation() == Qt.Orientation.Horizontal
+        if is_beside:
+            sides = ads.LeftDockWidgetArea, ads.RightDockWidgetArea
+        else:
+            sides = ads.TopDockWidgetArea, ads.BottomDockWidgetArea
+        self._list_side = sides[index > 0]
+        if self._closing or not self.isVisible():
+            return
+        splitter.installEventFilter(self)  # Has no effect if repeated.
+        for n in range(len(sizes)):  # See `_keep_list_size`. It would spoil new splits.
+            splitter.setStretchFactor(n, 0)
+        splitter.setSizes(sizes)  # Or else it goes back to those from before.
+        # By their addresses, to keep nothing of what the library may delete.
+        beside = [getCppPointer(splitter.widget(n))[0] for n in range(len(sizes))]
+        spot = is_beside, index, beside
+        if spot != self._list_spot:
+            self._list_spot = spot
+            size = self._list_width if is_beside else self._list_height
+            total = sum(sizes)
+            others, room = total - sizes[index] or 1, max(1, total - size)
+            splitter.setSizes([
+                size if n == index else round(old * room / others) for n, old in enumerate(sizes)
+            ])  # fmt: skip
+        elif is_beside:
+            self._list_width = sizes[index]
+        else:
+            self._list_height = sizes[index]
+
+    def _splitter_of(self, area: ads.CDockAreaWidget) -> QSplitter | None:
+        splitters = self.findChildren(QSplitter)
+        return next((each for each in splitters if each.indexOf(area) >= 0), None)
+
+    def _keep_list_size(self, splitter: QSplitter) -> None:
+        """Called before the splitter shares out a new size: only the panes change theirs,
+        in proportion."""
+        area = self._list_dock.dockAreaWidget()
+        index = splitter.indexOf(area) if area else -1
+        if index >= 0 and self._list_spot:
+            sizes = splitter.sizes()
+            scale = 255 / max(1, *sizes)  # The largest factor there is.
+            for n, size in enumerate(sizes):
+                splitter.setStretchFactor(n, 0 if n == index else max(1, round(size * scale)))
+
+    def _groups(self) -> list[list[ads.CDockWidget]]:
+        """The panes by the place they share, from top to bottom and from left to right, and
+        those in detached windows last."""
+        groups: dict[ads.CDockAreaWidget, list[ads.CDockWidget]] = {}
+        windows: list[ads.CFloatingDockContainer | None] = [None]  # First the main one.
+        places = {}
+        for dock in self._docks():
+            if (area := dock.dockAreaWidget()) is None:
+                continue
+            groups.setdefault(area, []).append(dock)
+            if (window := dock.floatingDockContainer()) not in windows:
+                windows.append(window)
+            corner = area.mapToGlobal(QPoint())
+            places[area] = windows.index(window), corner.y(), corner.x()
+        return [sorted(groups[area], key=area.index) for area in sorted(groups, key=places.get)]
+
+    def _pane(self, name: str) -> ads.CDockWidget:
+        return self.dock_manager.findDockWidget(name)
+
+    def _on_listed_chosen(self, pane: str) -> None:
+        dock = self._pane(pane)
+        dock.setAsCurrentTab()
+        self._activate_pane(dock)
+
+    def _on_list_clicked(self, pane: str, click: str) -> None:
+        if pane:
+            self._on_tab_clicked(self._pane(pane), click)
+        else:
+            focused = self.focused_pane()
+            self._do_on_bar(click, focused.dockAreaWidget() if focused else None)
+
+    def _show_list_menu(self, pane: str, position: QPoint) -> None:
+        self._create_tab_menu(self._pane(pane).tabWidget()).popup(position)
+
+    def _create_drag_preview(self, pane: str) -> ads.CFloatingDragPreview:
+        """What the library shows when a tab is dragged, with the same places to drop it."""
+        dock = self._pane(pane)
+        preview = ads.CFloatingDragPreview(dock)
+        size = dock.dockAreaWidget().size()
+        preview.startFloating(QPoint(20, 10), size, ads.DraggingFloatingWidget, self.tab_list)
+        return preview
+
+    def _move_in_list(self, pane: str, beside: str, index: int) -> None:
+        """Move the pane to the group of the other one, as the tab with this index."""
+        dock, area = self._pane(pane), self._pane(beside).dockAreaWidget()
+        if dock.dockAreaWidget() is area:
+            old = area.index(dock)
+            index -= index > old  # It leaves its own place.
+            if index == old:
+                return
+        self.dock_manager.addDockWidget(ads.CenterDockWidgetArea, dock, area, index)
+        self._on_listed_chosen(pane)
+
     def _on_area_created(self, area: ads.CDockAreaWidget) -> None:
         bar = area.titleBar()
         bar.installEventFilter(self)
+        area.installEventFilter(self)
         theme.refresh_dock_icons(bar, self.colors)  # The library has those in use.
+        # The button appears when titles are cut off. If it took its room from the tabs only
+        # then, nearly fitting ones would make it come and go forever.
+        button = bar.findChild(QAbstractButton, "tabsMenuButton")
+        policy = button.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        button.setSizePolicy(policy)
+        self._place_tabs(area)
+        area.currentChanged.connect(self._refresh_tab_list_soon)
+        for changed in (bar.tabBar().tabMoved, bar.tabBar().tabInserted):
+            changed.connect(self._refresh_tab_list_soon)
+        self._refresh_tab_list_soon()
+
+    def _place_tabs(self, area: ads.CDockAreaWidget) -> None:
+        position = self.manager.appearance.tabs.position
+        is_list = area is self._list_dock.dockAreaWidget()
+        directions = QBoxLayout.Direction
+        is_below = position == "bottom"
+        area.layout().setDirection(
+            directions.BottomToTop if is_below else directions.TopToBottom
+        )
+        # Not hidden, as the library would show it again.
+        is_hidden = position == "none" and not is_list  # The list is moved by it.
+        area.titleBar().setMaximumHeight(0 if is_hidden else QWIDGETSIZE_MAX)
 
     def _on_floating_created(self, floating: ads.CFloatingDockContainer) -> None:
         set_caption_color(int(floating.winId()), self.colors.chrome)
         floating.addActions(self.actions())  # The shortcuts.
+        self._refresh_tab_list_soon()
         if self.manager.is_elevated:
             # The library sets the title to that of the tab, now and later.
             floating.windowTitleChanged.connect(
@@ -135,12 +350,15 @@ class MainWindow(CustomTitleBarWindow):
             )
 
     def show_appearance(self, appearance: Appearance) -> None:
-        """Take over the appearance, except for the colors if the window has its own.
-        `theme` has the others and the font already."""
+        """Take over the appearance, except for the colors and the tab list if the window
+        has its own. `theme` has the others and the font already."""
         # Of the app, and by that of the native title bars.
         is_app_dark = is_dark(appearance.color_scheme)
         scheme = self.color_scheme or appearance.color_scheme
-        self.appearance = appearance = replace(appearance, color_scheme=scheme)
+        tabs = appearance.tabs
+        if self.has_list is not None:
+            tabs = replace(tabs, has_list=self.has_list)
+        self.appearance = appearance = replace(appearance, color_scheme=scheme, tabs=tabs)
         for terminal in self.terminals():
             terminal.set_appearance(appearance)
         style = (
@@ -149,11 +367,12 @@ class MainWindow(CustomTitleBarWindow):
         if style == self._shown_style:
             return
         self._shown_style = style
-        self.colors = theme.Colors.of(scheme)
+        self.colors = self.tab_list.colors = theme.Colors.of(scheme)
         if self.color_scheme:
             self.setStyleSheet(theme.own_style(self.colors))
         elif self.styleSheet():
             self.setStyleSheet("")
+        self._show_tab_list(appearance.tabs.has_list)
         # When the app turns from light to dark or back, the docking library loads its
         # own style in an event posted to the window: let it, before setting ours.
         if handle := self.windowHandle():
@@ -163,10 +382,12 @@ class MainWindow(CustomTitleBarWindow):
         # Once more: Qt makes all of them light or dark as the app, in a later event.
         QTimer.singleShot(0, self, self._color_captions)
         theme.refresh_dock_icons(self.dock_manager, self.colors)
-        for dock in self._docks():
+        for dock in (*self._docks(), self._list_dock):
             tab = dock.tabWidget()
             tab.setActiveTab(tab.isActiveTab())  # Has it look at the library's flags.
             self._show_close_button(tab, tab.underMouse())
+            if area := dock.dockAreaWidget():
+                self._place_tabs(area)
         self.title_bar.refresh_icons(self.colors)
         for command, action in self._commands.items():
             action.setIcon(theme.icon(toolbar.icon_name(command), self.colors))
@@ -179,6 +400,31 @@ class MainWindow(CustomTitleBarWindow):
         """Give this window its own color scheme, or with "" that from the settings."""
         self.color_scheme = scheme
         self.show_appearance(self.manager.appearance)
+
+    def toggle_tab_list(self) -> None:
+        """Show or hide it in this window only."""
+        is_shown = not self.appearance.tabs.has_list
+        # Follows the settings again once it is as they say.
+        is_default = is_shown == self.manager.appearance.tabs.has_list
+        self.has_list = None if is_default else is_shown
+        self.show_appearance(self.manager.appearance)
+        if self._list_dock.isFloating() and (focused := self.focused_pane()):
+            # Its window has come to the front, or has gone from there.
+            QTimer.singleShot(0, focused, lambda: self._activate_pane(focused))
+
+    def _show_tab_list(self, is_shown: bool) -> None:
+        self._commands["tab_list"].setChecked(is_shown)
+        if self._list_dock.isClosed() == is_shown:
+            self._save_list_width()
+            self._list_spot = None
+            self._list_dock.toggleView(is_shown)
+        self._refresh_tab_list_soon()
+
+    def _save_list_width(self) -> None:
+        """For the next new window."""
+        if not self._list_dock.isClosed():
+            with suppress(OSError):  # Not worth a message.
+                settings.update({settings.TAB_LIST_WIDTH: self._list_width})
 
     def show_shortcuts(self, shortcuts: dict[str, QKeySequence]) -> None:
         for command, keys in shortcuts.items():
@@ -329,6 +575,7 @@ class MainWindow(CustomTitleBarWindow):
             case _:
                 icon = theme.icon("claude")
         dock.setIcon(icon)
+        self.tab_list.show_icon(dock.objectName(), icon)
 
     def focused_pane(self) -> ads.CDockWidget | None:
         """The pane used last in this window."""
@@ -341,7 +588,9 @@ class MainWindow(CustomTitleBarWindow):
     # CDockAreaTitleBar.dockAreaWidget() and the like.
 
     def _docks(self) -> list[ads.CDockWidget]:
-        return list(self.dock_manager.dockWidgetsMap().values())
+        """The panes, without the tab list."""
+        docks = self.dock_manager.dockWidgetsMap().values()
+        return [dock for dock in docks if dock is not self._list_dock]
 
     def _docks_in(self, area: ads.CDockAreaWidget) -> list[ads.CDockWidget]:
         """In the order of the tabs."""
@@ -354,6 +603,10 @@ class MainWindow(CustomTitleBarWindow):
     def _area_of(self, bar: ads.CDockAreaTitleBar) -> ads.CDockAreaWidget:
         areas = (dock.dockAreaWidget() for dock in self._docks())
         return next(area for area in areas if area and area.titleBar() is bar)
+
+    def _is_list_bar(self, bar: ads.CDockAreaTitleBar) -> bool:
+        area = self._list_dock.dockAreaWidget()
+        return bool(area) and area.titleBar() is bar
 
     def _docks_beside(self, area: ads.CDockAreaWidget) -> list[ads.CDockWidget]:
         """Those in the other groups of the same window: a detached one is a window of its
@@ -401,12 +654,37 @@ class MainWindow(CustomTitleBarWindow):
         used = self.dock_manager.dockWidgetsMap()
         number = next(n for n in count(1) if f"pane-{n}" not in used)
         dock = self._create_dock(f"pane-{number}", title, terminal)
-        self.dock_manager.addDockWidget(
-            area, dock, current.dockAreaWidget() if current else None
-        )
+        if not any(other.dockAreaWidget() for other in self._docks() if other is not dock):
+            # The list may be alone in the window: the pane goes where others were.
+            area = _OPPOSITE[self._list_side]
+        self._split(area, dock, current.dockAreaWidget() if current else None)
         dock.widget().focus_terminal()
         self._last_focused = dock.objectName()  # The library may tell only later.
         return dock
+
+    def _split(
+        self, side: ads.DockWidgetArea, dock: ads.CDockWidget, beside: ads.CDockAreaWidget | None
+    ) -> None:
+        """Dock the pane there. Next to the list, the library would give it most of the
+        room, so then it gets as much as the panes there have on average."""
+        listed = self._list_dock.dockAreaWidget()
+        splitter = self._splitter_of(beside) if beside else None
+        if splitter is None or self._list_dock.isClosed() or splitter.indexOf(listed) < 0:
+            self.dock_manager.addDockWidget(side, dock, beside)
+        else:
+            old = splitter.sizes()
+            fixed = splitter.indexOf(listed)
+            panes = [size for n, size in enumerate(old) if n != fixed]
+            self.dock_manager.addDockWidget(side, dock, beside)
+            index = splitter.indexOf(dock.dockAreaWidget())
+            if index >= 0 and splitter.count() == len(old) + 1:
+                old.insert(index, sum(panes) // len(panes))
+                fixed += index <= fixed
+                scale = (sum(panes) - splitter.handleWidth()) / max(1, sum(old) - old[fixed])
+                splitter.setSizes([
+                    size if n == fixed else round(size * scale) for n, size in enumerate(old)
+                ])  # fmt: skip
+        self._arrange_list()
 
     def reopen_pane(self, beside: ads.CDockAreaWidget | None = None) -> None:
         """Open the pane closed last again, with a new shell, as a tab next to the
@@ -466,6 +744,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def _on_pane_closed(self, dock: ads.CDockWidget) -> None:
         """Called when the pane is gone from the layout, with its shell still there."""
+        self.tab_list.cancel_drag(dock.objectName())
         terminal = dock.widget()
         keep_until_destroyed(dock, terminal)
         pid = terminal.session.pid
@@ -497,13 +776,25 @@ class MainWindow(CustomTitleBarWindow):
             dock.setWindowTitle(title)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Sees the events of the tabs, of the bars they are on, and of the docking area."""
+        """Sees the events of the tabs, of the bars they are on, and of the docking areas."""
+        if isinstance(watched, ads.CDockAreaWidget):
+            if event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.ParentChange):
+                self._refresh_tab_list_soon()  # The list has the order of the places.
+            return False
+        if isinstance(watched, QSplitter):
+            if event.type() == QEvent.Type.Resize and not self._closing:
+                self._keep_list_size(watched)
+            return False
+        if watched is self._list_tab:
+            return False
         click = _click(watched, event)
         if not isinstance(watched, ads.CDockWidgetTab):
             if click and self._on_bar_clicked(watched, event, click):
                 return True
             is_bar = isinstance(watched, ads.CDockAreaTitleBar)
             if is_bar and event.type() == QEvent.Type.ContextMenu:
+                if self._is_list_bar(watched):
+                    return True
                 self._create_bar_menu(self._area_of(watched)).popup(event.globalPos())
                 return True
         elif click:
@@ -532,9 +823,15 @@ class MainWindow(CustomTitleBarWindow):
             return False
         area = None
         if isinstance(watched, ads.CDockAreaTitleBar):
+            if self._is_list_bar(watched):
+                return False
             area = self._area_of(watched)
         elif self._docks():
             return False
+        self._do_on_bar(click, area)
+        return True
+
+    def _do_on_bar(self, click: str, area: ads.CDockAreaWidget | None) -> None:
         match self.manager.clicks[f"bar_{click}"]:
             case "new_tab":
                 self.add_pane(ads.CenterDockWidgetArea, beside=area)
@@ -542,7 +839,6 @@ class MainWindow(CustomTitleBarWindow):
                 self.reopen_pane(beside=area)
             case "detach_all" if area:
                 area.setFloating()
-        return True
 
     def _show_close_button(self, tab: ads.CDockWidgetTab, is_hovered: bool) -> None:
         """Show or hide it for the mode "hover"; the library does the others."""
@@ -614,6 +910,8 @@ class MainWindow(CustomTitleBarWindow):
         theme.refresh_dock_icons(dock.tabWidget(), self.colors)
         self._show_close_button(dock.tabWidget(), False)
         dock.closed.connect(partial(self._on_pane_closed, dock))
+        dock.titleChanged.connect(self._refresh_tab_list_soon)
+        dock.topLevelChanged.connect(self._refresh_tab_list_soon)
         terminal.finished.connect(lambda code: code == 0 and dock.closeDockWidget())
         return dock
 
@@ -647,7 +945,13 @@ class MainWindow(CustomTitleBarWindow):
         self.name = saved.name
         self._update_title()
         if saved.color_scheme in COLOR_SCHEMES:
-            self.show_scheme(saved.color_scheme)
+            self.color_scheme = saved.color_scheme
+        self.has_list = saved.has_list
+        if saved.list_width > 0:
+            self._list_width = max(saved.list_width, MIN_WIDTH)
+        if saved.list_height > 0:
+            self._list_height = saved.list_height
+        self.show_appearance(self.manager.appearance)
         self.restoreGeometry(saved.geometry)
         for pane in saved.panes:
             profile = self.manager.profiles.find(pane.profile)
@@ -657,6 +961,10 @@ class MainWindow(CustomTitleBarWindow):
         # On failure the panes simply stay side by side as added above.
         if not self.dock_manager.restoreState(saved.dock_state):
             print("saved layout could not be applied", file=sys.stderr)
+        if self._list_dock.dockAreaWidget() is None:  # Saved before it was in the layout.
+            self.dock_manager.addDockWidget(ads.LeftDockWidgetArea, self._list_dock)
+            self._list_dock.toggleView(False)  # Its tab is hidden still, unlike the list.
+        self._show_tab_list(self.appearance.tabs.has_list)
         for dock in self._docks():
             if dock.isClosed():  # Listed as a pane but absent from the layout.
                 dock.toggleView(True)
@@ -682,6 +990,9 @@ class MainWindow(CustomTitleBarWindow):
             slot=self.slot,
             name=self.name,
             color_scheme=self.color_scheme,
+            has_list=self.has_list,
+            list_width=self._list_width,
+            list_height=self._list_height,
         )
 
     @staticmethod
@@ -761,11 +1072,13 @@ class MainWindow(CustomTitleBarWindow):
         if not self.manager.may_close(self):
             event.ignore()
             return
+        self._save_list_width()
         self._closing = True
         self.manager.window_closing(self, requested)
         for terminal in self.terminals():
             terminal.shutdown()
-        keep_until_destroyed(self.dock_manager, *self._docks(), *self.terminals())
+        docks = self.dock_manager.dockWidgetsMap().values()
+        keep_until_destroyed(self.dock_manager, *docks, *self.terminals(), self.tab_list)
         keep_until_destroyed(self)
         # Also closes floating windows, which would keep the app running.
         self.dock_manager.deleteLater()

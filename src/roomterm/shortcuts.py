@@ -37,6 +37,7 @@ def commands() -> list[Command]:
         Command("move_tab", tr("Move tab to another window...")),
         Command("detach_tab", tr("Detach tab")),
         Command("detach_group", tr("Detach group")),
+        Command("tab_list", tr("Show tab list"), "Ctrl+Shift+L"),
         Command("color_scheme", tr("Color scheme...")),
         Command("new_window", tr("New window")),
         Command("rename_window", tr("Rename window...")),

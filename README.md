@@ -40,6 +40,7 @@ To remove RoomTerm, delete its folder and the shortcuts. It stores nothing anywh
 | Split down | Ctrl+Shift+E |
 | Close pane (ends its shell) | Ctrl+Shift+W, or middle-click its tab |
 | Reopen closed tab | Middle-click the free part of a tab bar |
+| Show or hide the tab list | Ctrl+Shift+L |
 | Settings | Ctrl+, |
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
@@ -69,6 +70,16 @@ The menu also restarts or quits RoomTerm. Both apply to all windows. The window'
 On the "General" page of the settings, you can have RoomTerm ask before restarting or quitting. Closing the last window counts as quitting.
 
 To move a tab to another window, choose "Move to another window" from its context menu and then the window, or a new one. The shell goes on running, with everything in it. A window left without panes closes. Dragging works only within a window.
+
+### Tab list
+
+The tab list shows all panes of a window, one below the other, with lines between the groups of tabs. Turn it on for all windows on the "Appearance" page of the settings, or for one window with "Show tab list" in the menu of the icon at the top left.
+
+- Click a pane to go to it. Double-click, middle-click and right-click do the same as on its tab.
+- Drag a pane within the list to sort the tabs or to move it to another group, or onto the panes to split them there. Outside the window it is detached.
+- Drag the heading of the list to have it at another side of the window or between the panes, or to detach it. It keeps its size when that of the window changes.
+
+Each window keeps whether it shows the list, and where, for the next start and in sessions. With the list, you may want to hide the tabs themselves; see [Font and colors](#font-and-colors).
 
 ## Shells
 
@@ -131,7 +142,7 @@ All of this is on the "Appearance" page of the settings, with a preview:
 
 - Color scheme: for all windows, except those with their own.
 - Terminal, what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
-- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
+- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden, the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
 
 The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.
 
@@ -192,6 +203,7 @@ The main files in `src/roomterm/`:
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
 - `appearance.py`, `color_schemes.json`: font, colors, cursor and tabs
 - `theme.py`, `icons/`: colors, styles and icons outside the terminal
+- `tab_list.py`: the list of all panes of a window
 - `scheme_list.py`: the list of the color schemes, in the settings and for a single window
 - `i18n.py`, `translations/`: translations
 - `session_store.py`: saves and loads the layout

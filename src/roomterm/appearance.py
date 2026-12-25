@@ -33,12 +33,15 @@ TAB_FONT_FAMILY = "tab_font_family"  # Empty for that of the interface.
 TAB_FONT_SIZE = "tab_font_size"  # In points.
 TAB_HEIGHT = "tab_height"  # In pixels.
 TAB_CLOSE_BUTTON = "tab_close_button"
+TAB_POSITION = "tab_position"
+TAB_LIST = "tab_list"  # Whether it is shown.
 
 MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
 MAX_UI_FONT_SIZE = 16
 MAX_TAB_FONT_SIZE = 24
 MIN_TAB_HEIGHT, MAX_TAB_HEIGHT = 22, 60  # The close button needs 22.
 CLOSE_BUTTON_MODES = ("always", "hover", "never")
+TAB_POSITIONS = ("top", "bottom", "none")
 ANTIALIASING_MODES = ("grayscale", "cleartype")
 CURSOR_STYLES = ("block", "bar", "underline")
 
@@ -58,6 +61,8 @@ class TabStyle:
     font_size: int = 9
     height: int = 32  # Tabs get higher if the font needs it.
     close_button: str = "always"
+    position: str = "top"  # Of the terminal.
+    has_list: bool = False  # Of all panes, at the side of the window.
 
     def to_settings(self) -> dict[str, Any]:
         return {
@@ -65,6 +70,8 @@ class TabStyle:
             TAB_FONT_SIZE: self.font_size,
             TAB_HEIGHT: self.height,
             TAB_CLOSE_BUTTON: self.close_button,
+            TAB_POSITION: self.position,
+            TAB_LIST: self.has_list,
         }
 
 
@@ -126,6 +133,7 @@ def _load_tab_style() -> TabStyle:
     size = settings.get(TAB_FONT_SIZE, default.font_size)
     height = settings.get(TAB_HEIGHT, default.height)
     close_button = settings.get(TAB_CLOSE_BUTTON, default.close_button)
+    position = settings.get(TAB_POSITION, default.position)
     return TabStyle(
         font_family=settings.get(TAB_FONT_FAMILY, default.font_family),
         font_size=min(max(size, MIN_FONT_SIZE), MAX_TAB_FONT_SIZE),
@@ -133,6 +141,8 @@ def _load_tab_style() -> TabStyle:
         close_button=(
             close_button if close_button in CLOSE_BUTTON_MODES else default.close_button
         ),
+        position=position if position in TAB_POSITIONS else default.position,
+        has_list=settings.get(TAB_LIST, default.has_list),
     )
 
 

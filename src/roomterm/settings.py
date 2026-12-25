@@ -15,6 +15,7 @@ HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
 # Also when Claude Code is not working.
 CONFIRM_RESTART = "always_confirm_restart"
 CONFIRM_QUIT = "always_confirm_quit"
+TAB_LIST_WIDTH = "tab_list_width"  # In pixels, as last dragged.
 
 
 def _read() -> dict[str, Any]:

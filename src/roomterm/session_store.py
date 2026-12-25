@@ -37,6 +37,9 @@ class SavedWindow:
     slot: int = 0
     name: str = ""  # Empty unless the user chose one.
     color_scheme: str = ""  # Empty for that from the settings.
+    has_list: bool | None = None  # Whether the tab list is shown. None for the settings.
+    list_width: int = 0  # 0 for that of the window used last.
+    list_height: int = 0  # The same for a list above or below the panes.
 
 
 def save_session(path: Path, windows: list[SavedWindow]) -> None:
@@ -77,6 +80,9 @@ def window_to_json(window: SavedWindow) -> dict:
         "slot": window.slot,
         "name": window.name,
         "color_scheme": window.color_scheme,
+        "has_list": window.has_list,
+        "list_width": window.list_width,
+        "list_height": window.list_height,
     }
 
 
@@ -94,6 +100,9 @@ def window_from_json(data: dict) -> SavedWindow:
         slot=int(data.get("slot", 0)),
         name=str(data.get("name", "")),
         color_scheme=str(data.get("color_scheme", "")),
+        has_list=None if data.get("has_list") is None else bool(data["has_list"]),
+        list_width=int(data.get("list_width", 0)),
+        list_height=int(data.get("list_height", 0)),
     )
 
 

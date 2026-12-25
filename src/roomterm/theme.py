@@ -103,6 +103,7 @@ _DOCK_ICONS = {
 def _window_style(c: Colors) -> str:
     return f"""
 QMainWindow {{ background: {c.chrome}; }}
+#tabList {{ background: {c.chrome}; border: none; outline: 0; }}
 QToolTip {{
     background: {c.popup}; color: {c.text}; border: 1px solid {c.border}; padding: 4px 6px;
 }}
@@ -111,6 +112,7 @@ QToolTip {{
 #titleBar QToolButton[role="tool"] {{ border-radius: 6px; }}
 #titleBar #logo::menu-indicator, #titleBar #more::menu-indicator {{ image: none; }}
 #titleBar QToolButton:hover, #titleBar QToolButton[hovered="true"] {{ background: {c.hover}; }}
+#titleBar QToolButton:checked {{ background: {c.pressed}; }}
 #titleBar QToolButton:pressed {{ background: {c.pressed}; }}
 #titleBar #separator {{ background: {c.border}; margin: 0 6px; }}
 #titleBar #closeButton:hover {{ background: #c42b1c; }}
@@ -122,6 +124,7 @@ def dock_style(tabs: TabStyle, c: Colors) -> str:
     """For the docking area, in the font last applied."""
     fonts = ", ".join(_quoted(name) for name in _with_fallback(tabs.font_family, *_fonts))
     height = tabs.height - 2  # Without the border.
+    edge = "bottom" if tabs.position == "bottom" else "top"  # Away from the terminal.
     return f"""
 ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
 ads--CDockAreaTabBar, #tabsContainerWidget {{ background: {c.chrome}; border: none; }}
@@ -134,13 +137,13 @@ ads--CDockAreaTitleBar {{ padding: 0; }}
 ads--CDockWidget {{ background: {c.terminal}; border: none; }}
 
 ads--CDockWidgetTab {{
-    background: transparent; border: none; border-top: 2px solid transparent;
-    border-top-left-radius: 6px; border-top-right-radius: 6px;
+    background: transparent; border: none; border-{edge}: 2px solid transparent;
+    border-{edge}-left-radius: 6px; border-{edge}-right-radius: 6px;
     min-height: {height}px; padding: 0 4px 0 8px;
 }}
 ads--CDockWidgetTab:hover {{ background: {c.hover}; }}
 ads--CDockWidgetTab[activeTab="true"] {{ background: {c.terminal}; }}
-ads--CDockWidgetTab[focused="true"] {{ border-top-color: {c.accent}; }}
+ads--CDockWidgetTab[focused="true"] {{ border-{edge}-color: {c.accent}; }}
 ads--CDockWidgetTab QLabel {{
     color: {c.muted}; font-family: {fonts}; font-size: {tabs.font_size}pt;
 }}
@@ -152,6 +155,11 @@ ads--CDockWidgetTab[activeTab="true"] QLabel {{ color: {c.text}; }}
 }}
 #tabCloseButton:hover {{ background: {c.hover}; }}
 #tabCloseButton:pressed {{ background: {c.pressed}; }}
+/* The heading of the tab list, smaller than what it lists. */
+#listHeading[activeTab="true"] {{ background: transparent; min-height: {max(18, height - 8)}px; }}
+#listHeading[activeTab="true"] QLabel {{
+    color: {c.muted}; font-size: {max(8, tabs.font_size - 2)}pt; font-weight: 600;
+}}
 ads--CTitleBarButton {{ background: transparent; border: none; border-radius: 4px; padding: 4px; }}
 ads--CTitleBarButton:hover {{ background: {c.hover}; }}
 #tabsMenuButton::menu-indicator {{ image: none; }}
@@ -159,7 +167,15 @@ ads--CDockOverlayCross {{
     qproperty-iconFrameColor: {c.accent}; qproperty-iconBackgroundColor: {c.chrome};
     qproperty-iconOverlayColor: {_translucent(c.accent, 0.31)}; qproperty-iconArrowColor: {c.text};
 }}
-"""
+""" + scroll_bar_style(c)  # That of the tab list.
+
+
+def tab_font(tabs: TabStyle) -> QFont:
+    """That of the tabs, as in `dock_style`."""
+    font = QFont(QApplication.font())
+    font.setFamilies(_with_fallback(tabs.font_family, *_fonts))
+    font.setPointSizeF(tabs.font_size)
+    return font
 
 
 def _with_fallback(*names: str) -> list[str]:
@@ -177,6 +193,7 @@ QMenu {{
 }}
 QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 4px; }}
 QMenu::icon {{ padding-left: 8px; }}
+QMenu::icon:checked {{ background: {c.hover}; border-radius: 4px; }}
 QMenu::item:selected {{ background: {c.hover}; }}
 QMenu::item:disabled {{ color: {c.muted}; }}
 QMenu::separator {{ height: 1px; background: {c.border}; margin: 4px 8px; }}

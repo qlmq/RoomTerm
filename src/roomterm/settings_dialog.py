@@ -169,6 +169,17 @@ class AppearancePage(SettingsPage):
             "hover": tr("Only under the mouse pointer"),
             "never": tr("Never"),
         })  # fmt: skip
+        self.tab_position = _choice(tabs.position, {
+            "top": tr("Top"),
+            "bottom": tr("Bottom"),
+            "none": tr("Hidden"),
+        })  # fmt: skip
+        self.tab_list = QCheckBox(tr("Show the tab list"))
+        self.tab_list.setChecked(tabs.has_list)
+        # Without tabs, it is what shows and moves the panes. It can be turned off again.
+        self.tab_position.currentIndexChanged.connect(
+            lambda: self.tab_position.currentData() == "none" and self.tab_list.setChecked(True)
+        )
         self.close_button.setToolTip(tr("Tabs can also be closed from their context menu or "
                                         "with the keyboard shortcut."))  # fmt: skip
 
@@ -183,6 +194,7 @@ class AppearancePage(SettingsPage):
         })  # fmt: skip
         window = _group(tr("Window"), {
             tr("Interface font"): _wide_row(self.ui_font_family, self.ui_font_size),
+            tr("Tabs"): _row(self.tab_position, self.tab_list),
             tr("Tab font"): _wide_row(self.tab_font_family, self.tab_font_size),
             tr("Tab height"): _row(self.tab_height),
             tr("Close button of tabs"): _row(self.close_button),
@@ -207,6 +219,8 @@ class AppearancePage(SettingsPage):
             self.tab_font_size.valueChanged,
             self.tab_height.valueChanged,
             self.close_button.currentIndexChanged,
+            self.tab_position.currentIndexChanged,
+            self.tab_list.toggled,
         ):
             changed.connect(lambda: self.style_changed.emit())
         for changed in (
@@ -231,6 +245,8 @@ class AppearancePage(SettingsPage):
                 font_size=self.tab_font_size.value(),
                 height=self.tab_height.value(),
                 close_button=self.close_button.currentData(),
+                position=self.tab_position.currentData(),
+                has_list=self.tab_list.isChecked(),
             ),
         )
 
