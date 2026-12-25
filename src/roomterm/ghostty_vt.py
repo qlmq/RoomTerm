@@ -419,6 +419,11 @@ class Terminal:
         return self._get(37, mode) and mode.value
 
     @property
+    def tells_pastes(self) -> bool:
+        """Whether the program can tell a paste from typing: no line of it is entered."""
+        return self._mode(_MODE_BRACKETED_PASTE)
+
+    @property
     def tracks_mouse(self) -> bool:
         value = c_bool()
         return self._get(11, value) and value.value
@@ -570,8 +575,8 @@ class Terminal:
             fg = bg
         elif flags & FAINT:
             fg = (fg & 0xFEFEFE) + (bg & 0xFEFEFE) >> 1
-        # Only what makes a difference for drawing.
-        return fg, bg, flags & (BOLD | ITALIC | STRIKEOUT | OVERLINE | UNDERLINE)
+        # Only what makes a difference for drawing, or for `claude_input`.
+        return fg, bg, flags & (BOLD | ITALIC | FAINT | STRIKEOUT | OVERLINE | UNDERLINE)
 
     def _color(self, color: _StyleColor, default: int) -> int:
         if color.tag == 0:

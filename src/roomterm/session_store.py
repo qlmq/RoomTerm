@@ -24,6 +24,10 @@ class SavedPane:
     # Where to start the shell, and what to type into it to resume a program.
     cwd: str | None = None
     command: str | None = None
+    # Of Claude Code, if the user wants them back: the text in its input box, and what it
+    # suggested there.
+    draft: str | None = None
+    suggestion: str | None = None
 
 
 @dataclass(frozen=True)

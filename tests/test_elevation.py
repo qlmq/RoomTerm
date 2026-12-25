@@ -49,7 +49,7 @@ def open_window(manager):
 
 
 def test_request_survives_the_command_line():
-    pane = SavedPane("pane-1", '日本 "語"', "Shell", "C:\\with space\\", "claude")
+    pane = SavedPane("pane-1", '日本 "語"', "Shell", "C:\\with space\\", "claude", 'a\n"下書き"')
     window = SavedWindow(b"\0\1", b"\2" * 5000, [pane], "pane-1", name="名前")
     for request in (
         elevation.Request(),

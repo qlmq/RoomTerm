@@ -23,6 +23,7 @@ class ClaudeSession:
     cwd: str
     command: str  # Typed into a shell in `cwd`, it brings the session back.
     is_busy: bool
+    is_working: bool = False  # Unlike `is_busy`, only while it works on an answer.
 
 
 def shells_with_claude(shell_pids: Collection[int]) -> dict[int, str]:
@@ -50,6 +51,7 @@ def find_sessions(shell_pids: Collection[int]) -> dict[int, ClaudeSession]:
                 cwd=str(data["cwd"]),
                 command=f"claude --resume {session_id}" if has_messages else "claude",
                 is_busy=data.get("status", "idle") != "idle",
+                is_working=data.get("status") == "busy",
             )
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue

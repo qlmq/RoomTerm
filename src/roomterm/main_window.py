@@ -693,8 +693,9 @@ class MainWindow(CustomTitleBarWindow):
             return
         pane = self._closed_panes.pop()
         profile = self.manager.profiles.find(pane.profile)
-        is_running = pane.command in self.manager.running_conversations()
-        terminal = self._start_terminal(profile, pane.cwd, None if is_running else pane.command)
+        if pane.command in self.manager.running_conversations():
+            pane = replace(pane, command=None)
+        terminal = self._start_terminal(profile, pane)
         current = self._shown_in(beside) if beside else self.focused_pane()
         title = self._title_from_elsewhere(pane.title, profile)
         self._insert_pane(ads.CenterDockWidgetArea, current, title, terminal)
@@ -890,10 +891,14 @@ class MainWindow(CustomTitleBarWindow):
         return menu
 
     def _start_terminal(
-        self, profile: ShellProfile, cwd: str | None = None, command: str | None = None
+        self, profile: ShellProfile, pane: SavedPane | None = None
     ) -> TerminalWidget:
+        """With a new shell, which goes on where that of the saved pane was, if any."""
         terminal = self.manager.take_terminal(self.appearance)
-        terminal.run(profile, cwd, command)
+        if pane:
+            terminal.run(profile, pane.cwd, pane.command, pane.draft, pane.suggestion)
+        else:
+            terminal.run(profile)
         return terminal
 
     def _create_dock(
@@ -955,7 +960,7 @@ class MainWindow(CustomTitleBarWindow):
         self.restoreGeometry(saved.geometry)
         for pane in saved.panes:
             profile = self.manager.profiles.find(pane.profile)
-            terminal = self._start_terminal(profile, pane.cwd, pane.command)
+            terminal = self._start_terminal(profile, pane)
             dock = self._create_dock(pane.id, pane.title, terminal)
             self.dock_manager.addDockWidget(ads.RightDockWidgetArea, dock)
         # On failure the panes simply stay side by side as added above.
@@ -1002,8 +1007,14 @@ class MainWindow(CustomTitleBarWindow):
             cwd, command = session.cwd, session.command
         else:
             cwd, command = terminal.cwd, terminal.pending_command()
-        name = terminal.profile.name
-        return SavedPane(dock.objectName(), dock.windowTitle(), name, cwd, command)
+        draft = suggestion = None
+        if command and settings.get(settings.RESTORE_CLAUDE_INPUT, False):
+            # Before its first message, what Claude Code suggests is only an example. While
+            # it works, it shows something else there.
+            can_suggest = command != "claude" and not (session and session.is_working)
+            draft, suggestion = terminal.claude_input(can_suggest)
+        title, name = dock.windowTitle(), terminal.profile.name
+        return SavedPane(dock.objectName(), title, name, cwd, command, draft, suggestion)
 
     def close_current_pane(self) -> None:
         if current := self.focused_pane():

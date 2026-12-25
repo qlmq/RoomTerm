@@ -155,6 +155,17 @@ class TerminalView(QWidget):
         self.terminal.write(text.encode("utf-8", "replace"))
         self._draw_soon()
 
+    def read_rows(self) -> list[vt.Row]:
+        """The rows of the program's screen now, also while the view is hidden or shows
+        earlier lines."""
+        total, first, shown = self.terminal.scrollbar()
+        self.terminal.scroll_to_bottom()
+        _, rows = self.terminal.read_frame(all_rows=True)
+        if first + shown < total:
+            self.terminal.scroll_to(first)
+        self._draw_all()  # The terminal takes them for drawn.
+        return [rows[y] for y in sorted(rows)]
+
     def _draw_soon(self) -> None:
         if self._draw_timer.isActive() or not self.isVisible():
             return
@@ -338,12 +349,35 @@ class TerminalView(QWidget):
         painter.scale(1 / self._ratio, 1 / self._ratio)
         painter.translate(round(_LEFT * self._ratio), round(_TOP * self._ratio))
         painter.drawImage(0, 0, self._image)
+        self._paint_hint(painter)
         if self._preedit:
             self._paint_preedit(painter)
         else:
             self._paint_cursor(painter)
         painter.restore()
         self._paint_scrollbar(painter)
+
+    def _paint_hint(self, painter: QPainter) -> None:
+        """For what a pane shows that is not from the program."""
+
+    def _paint_run(self, painter: QPainter, y: int, run: vt.Run) -> None:
+        """Put a run over the row. Its letters look like the others, which takes an image
+        in the same format."""
+        x, top, width = run.start * self._cell_width, y * self._cell_height, run.end - run.start
+        image = QImage(width * self._cell_width, self._cell_height, self._image_format)
+        image.fill(_color(run.bg))
+        on_image = QPainter(image)
+        on_image.translate(-x, -top)
+        self._draw_run(on_image, top, run)
+        on_image.end()
+        painter.drawImage(x, top, image)
+
+    def _paint_cell(self, painter: QPainter, x: int, y: int, fg: int, bg: int) -> None:
+        """Put the character of the cell over it in other colors."""
+        run, text, cells = self._cell_at(x, y)
+        others = () if text.isascii() else ((x, text, cells),)
+        text, flags = text if text.isascii() else "", run.flags & (vt.BOLD | vt.ITALIC)
+        self._paint_run(painter, y, vt.Run(x, x + cells, fg, bg, flags, text, others))
 
     def _paint_cursor(self, painter: QPainter) -> None:
         cursor = self._cursor
@@ -353,7 +387,7 @@ class TerminalView(QWidget):
         if is_active and not self._cursor_is_on:
             return
         x, y = cursor.x * self._cell_width, cursor.y * self._cell_height
-        run, text, cells = self._cell_at(cursor.x, cursor.y)
+        _, text, cells = self._cell_at(cursor.x, cursor.y)
         width, height = cells * self._cell_width, self._cell_height
         color = _color(self.terminal.cursor_color)
         line = max(1, round(self._ratio))
@@ -368,21 +402,9 @@ class TerminalView(QWidget):
             painter.drawRect(x, y, width - 1, height - 1)
         else:
             painter.fillRect(x, y, width, height, color)
-            if run and text.strip():
-                fg = self.terminal.background
-                own = run._replace(
-                    start=cursor.x, end=cursor.x + cells, fg=fg, flags=run.flags & 3,
-                    bg=self.terminal.cursor_color,
-                    text=text if text.isascii() else "",
-                    others=() if text.isascii() else ((cursor.x, text, cells),),
-                )  # fmt: skip
-                cell = QImage(width, height, self._image_format)
-                cell.fill(color)
-                on_cell = QPainter(cell)
-                on_cell.translate(-x, -y)
-                self._draw_run(on_cell, y, own)
-                on_cell.end()
-                painter.drawImage(x, y, cell)
+            if text.strip():
+                fg, bg = self.terminal.background, self.terminal.cursor_color
+                self._paint_cell(painter, cursor.x, cursor.y, fg, bg)
 
     def _cell_at(self, x: int, y: int) -> tuple[vt.Run | None, str, int]:
         """The run with the cell, and the text and width of the cell."""

@@ -15,6 +15,7 @@ HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
 # Also when Claude Code is not working.
 CONFIRM_RESTART = "always_confirm_restart"
 CONFIRM_QUIT = "always_confirm_quit"
+RESTORE_CLAUDE_INPUT = "restore_claude_input"  # With the panes; see `claude_input`.
 TAB_LIST_WIDTH = "tab_list_width"  # In pixels, as last dragged.
 
 

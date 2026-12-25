@@ -196,7 +196,7 @@ def test_conversation_is_resumed_unless_it_runs_already(window, monkeypatch):
     typed = []
     monkeypatch.setattr(
         "roomterm.terminal_widget.TerminalWidget.run",
-        lambda self, profile, cwd, command, run=type(keep.widget()).run: (
+        lambda self, profile, cwd, command, *_, run=type(keep.widget()).run: (
             typed.append((cwd, command)), run(self, profile, cwd, None),
         ),
     )  # fmt: skip

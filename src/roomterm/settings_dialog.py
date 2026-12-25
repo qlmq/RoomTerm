@@ -114,6 +114,11 @@ class GeneralPage(SettingsPage):
         form.addRow(tr("Always confirm"), _row(self.confirm_restart, self.confirm_quit))
         form.addRow("", _note(tr("Otherwise, RoomTerm asks only while Claude Code is working. "
                                  "Closing the last window also quits.")))  # fmt: skip
+        self.claude_input = QCheckBox(tr("Bring back the input after a restart"))
+        self.claude_input.setChecked(settings.get(settings.RESTORE_CLAUDE_INPUT, False))
+        form.addRow("Claude Code", self.claude_input)
+        form.addRow("", _note(tr("Saves the text in the input box, or else the suggestion, "
+                                 "which Tab accepts. Nothing is sent.")))  # fmt: skip
 
     def values(self) -> dict[str, Any]:
         return {
@@ -122,6 +127,7 @@ class GeneralPage(SettingsPage):
             settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
             settings.CONFIRM_RESTART: self.confirm_restart.isChecked(),
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
+            settings.RESTORE_CLAUDE_INPUT: self.claude_input.isChecked(),
         }
 
 

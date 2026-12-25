@@ -61,6 +61,19 @@ def test_rows_have_the_text_and_its_look(terminal):
     assert [(run.start, run.end, run.bg) for run in rows[2].runs] == [(0, 20, 0x0037DA)]
 
 
+def test_faint_text_is_told_from_text_in_the_same_color(terminal):
+    terminal.write(b"\x1b[2mfaint\x1b[m \x1b[38;2;108;108;108mgray")
+    faint, *_, gray = terminal.read_frame()[1][0].runs
+    assert (faint.text, faint.fg, faint.flags) == ("faint", 0x6C6C6C, vt.FAINT)
+    assert (gray.text, gray.fg, gray.flags) == ("gray", 0x6C6C6C, 0)
+
+
+def test_whether_pastes_are_told_from_typing(terminal):
+    assert not terminal.tells_pastes
+    terminal.write(b"\x1b[?2004h")
+    assert terminal.tells_pastes and terminal.encode_paste("a\nb") == "\x1b[200~a\nb\x1b[201~"
+
+
 def test_only_changed_rows_are_read(terminal):
     terminal.read_frame()
     assert terminal.read_frame() == (0, {})
