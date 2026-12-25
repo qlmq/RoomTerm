@@ -25,11 +25,13 @@ The first start takes a while, since the libraries have to be downloaded.
 
 After that, double-click `make-shortcut.bat` to create a shortcut in this folder that starts RoomTerm without a console window. It asks whether to create one on the desktop and in the Start menu too. Run it again after moving the folder or recreating `.venv`.
 
+To open folders from Explorer, double-click `explorer-menu.bat`. It adds "Open in RoomTerm" to their right-click menu, in Windows 11 under "Show more options". Run it again to remove it, or after moving the folder of RoomTerm.
+
 Starting RoomTerm while it is running opens a new window. Otherwise, all windows of the last time are restored.
 
 To update, quit RoomTerm, run `git pull`, and start it once with `uv run roomterm`, which updates the libraries too. If you downloaded the ZIP, extract the new one and move your `data/` folder, which has the settings and layouts, into it.
 
-To remove RoomTerm, delete its folder and the shortcuts. It stores nothing anywhere else.
+To remove RoomTerm, delete its folder and the shortcuts. If you added it to the menu of Explorer, remove it there first with `explorer-menu.bat`. That entry in the registry is the only thing RoomTerm stores anywhere else.
 
 ## Usage
 
@@ -102,6 +104,16 @@ Add your own shells in `data/profiles.json`. One with the same `name` as a shell
   ]
 }
 ```
+
+## Opening a folder
+
+```powershell
+.venv\Scripts\roomterm.exe [--window | --tab | --float | --right | --down] [FOLDER]
+```
+
+This opens a pane in the folder, or in the current one without `FOLDER`: in a new window, as a tab, in a detached window, or in a split to the right or down. All except `--window` use the window you used last. If RoomTerm is running already, the command ends at once. From another folder, type the full path of `roomterm.exe`.
+
+Without one of the options, and from the menu of Explorer, folders open in a new window. This can be changed on the "General" page of the settings.
 
 ## Toolbar
 
@@ -199,7 +211,8 @@ The main files in `src/roomterm/`:
 - `ghostty_vt.py`: calls `libghostty-vt`, which interprets the output of the shells
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
-- `single_instance.py`: has a second start open a window in the RoomTerm already running
+- `single_instance.py`, `open_request.py`: has a second start open a window or a folder in the RoomTerm already running
+- `explorer_menu.py`: adds RoomTerm to the menu of folders in Explorer
 - `elevation.py`: starts RoomTerm as administrator, for windows with these rights
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows
 - `appearance.py`, `color_schemes.json`: font, colors, cursor and tabs

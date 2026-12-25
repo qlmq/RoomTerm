@@ -10,6 +10,7 @@ from roomterm.json_files import set_aside, write_json
 
 DEFAULT_SHELL = "default_shell"  # Profile name.
 NEW_TAB_USES_DEFAULT = "new_tab_uses_default_shell"  # Not that of the current pane.
+OPEN_FOLDER_IN = "open_folder_in"  # One of `open_request.PLACES`.
 SHELL_ORDER = "shell_order"  # In the toolbar, before `toolbar.SETTING` replaced it.
 HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
 # Also when Claude Code is not working.

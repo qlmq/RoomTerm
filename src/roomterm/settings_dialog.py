@@ -48,6 +48,7 @@ from roomterm.appearance import (
 )
 from roomterm.i18n import tr
 from roomterm.native_frame import set_caption_color
+from roomterm.open_request import DEFAULT_PLACE
 from roomterm.profiles import ProfileSet
 from roomterm.scheme_list import STYLE_DELAY_MS, SchemeList
 from roomterm.terminal_widget import TerminalPreview
@@ -107,6 +108,17 @@ class GeneralPage(SettingsPage):
         form.addRow(tr("New tab"), self.new_tab)
         form.addRow("", _note(tr("The default shell is also used when no pane is open. Splits "
                                  "use the shell of the current pane.")))  # fmt: skip
+        self.folder_place = _choice(settings.get(settings.OPEN_FOLDER_IN, DEFAULT_PLACE), {
+            "window": tr("New window"),
+            "tab": tr("Tab of the active window"),
+            "float": tr("Detached window of the active window"),
+            "right": tr("Split right in the active window"),
+            "down": tr("Split down in the active window"),
+        })  # fmt: skip
+        form.addRow(tr("Open folders in"), self.folder_place)
+        form.addRow("", _note(tr("For folders from the right-click menu of Explorer, which "
+                                 "explorer-menu.bat adds, and from the command roomterm, "
+                                 "which can also choose another place.")))  # fmt: skip
         self.confirm_restart = QCheckBox(tr("Restart RoomTerm"))
         self.confirm_restart.setChecked(settings.get(settings.CONFIRM_RESTART, False))
         self.confirm_quit = QCheckBox(tr("Quit RoomTerm"))
@@ -125,6 +137,7 @@ class GeneralPage(SettingsPage):
             i18n.LANGUAGE_SETTING: self.language.currentData(),
             settings.DEFAULT_SHELL: self.default_shell.currentText(),
             settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
+            settings.OPEN_FOLDER_IN: self.folder_place.currentData(),
             settings.CONFIRM_RESTART: self.confirm_restart.isChecked(),
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
             settings.RESTORE_CLAUDE_INPUT: self.claude_input.isChecked(),

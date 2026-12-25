@@ -21,7 +21,9 @@ class ShellProfile:
     @property
     def working_directory(self) -> str:
         """Start directory, or the home directory if the configured one is missing."""
-        path = Path(os.path.expandvars(self.cwd)).expanduser()
+        path = Path(self.cwd)  # As it is first: a folder can really be called %TEMP%.
+        if not path.is_dir():
+            path = Path(os.path.expandvars(self.cwd)).expanduser()
         return str(path if path.is_dir() else Path.home())
 
 

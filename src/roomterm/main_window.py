@@ -627,12 +627,15 @@ class MainWindow(CustomTitleBarWindow):
         area: ads.DockWidgetArea,
         profile: ShellProfile | None = None,
         beside: ads.CDockAreaWidget | None = None,
+        folder: str | None = None,
+        is_detached: bool = False,
     ) -> ads.CDockWidget:
         """Open a pane next to the current one, or as a tab for the center area. The
         current one is the focused pane, or the one shown in `beside`.
 
         Without a `profile`, it runs the same shell as the current pane, or for a tab the
-        default one if the settings say so.
+        default one if the settings say so. Without a `folder`, it starts in that of the
+        shell. If it `is_detached`, it gets a window of its own.
         """
         current = self._shown_in(beside) if beside else self.focused_pane()
         if profile is None:
@@ -641,8 +644,16 @@ class MainWindow(CustomTitleBarWindow):
                 profile = current.widget().profile
             else:
                 profile = self.manager.profiles.default
-        terminal = self._start_terminal(profile)
-        return self._insert_pane(area, current, self._unused_title(profile), terminal)
+        terminal = self._start_terminal(profile, folder=folder)
+        title = self._unused_title(profile)
+        return self._insert_pane(area, current, title, terminal, is_detached)
+
+    def open_folder(self, folder: str, place: str) -> None:
+        """Open a pane there, at one of `open_request.PLACES` in this window."""
+        areas = {"right": ads.RightDockWidgetArea, "down": ads.BottomDockWidgetArea}
+        area = areas.get(place, ads.CenterDockWidgetArea)
+        dock = self.add_pane(area, folder=folder, is_detached=place == "float")
+        QTimer.singleShot(0, dock, lambda: self._activate_pane(dock))
 
     def _insert_pane(
         self,
@@ -650,14 +661,22 @@ class MainWindow(CustomTitleBarWindow):
         current: ads.CDockWidget | None,
         title: str,
         terminal: TerminalWidget,
+        is_detached: bool = False,
     ) -> ads.CDockWidget:
         used = self.dock_manager.dockWidgetsMap()
         number = next(n for n in count(1) if f"pane-{n}" not in used)
         dock = self._create_dock(f"pane-{number}", title, terminal)
-        if not any(other.dockAreaWidget() for other in self._docks() if other is not dock):
-            # The list may be alone in the window: the pane goes where others were.
-            area = _OPPOSITE[self._list_side]
-        self._split(area, dock, current.dockAreaWidget() if current else None)
+        beside = current.dockAreaWidget() if current else None
+        if is_detached:
+            size = beside.size() if beside else self.size() / 2
+            window = self.dock_manager.addDockWidgetFloating(dock)
+            window.resize(size)
+            window.move(self.frameGeometry().center() - window.rect().center())
+        else:
+            if not any(other.dockAreaWidget() for other in self._docks() if other is not dock):
+                # The list may be alone in the window: the pane goes where others were.
+                area = _OPPOSITE[self._list_side]
+            self._split(area, dock, beside)
         dock.widget().focus_terminal()
         self._last_focused = dock.objectName()  # The library may tell only later.
         return dock
@@ -891,14 +910,15 @@ class MainWindow(CustomTitleBarWindow):
         return menu
 
     def _start_terminal(
-        self, profile: ShellProfile, pane: SavedPane | None = None
+        self, profile: ShellProfile, pane: SavedPane | None = None, folder: str | None = None
     ) -> TerminalWidget:
-        """With a new shell, which goes on where that of the saved pane was, if any."""
+        """With a new shell, which goes on where that of the saved pane was, if any, or
+        starts in the `folder`."""
         terminal = self.manager.take_terminal(self.appearance)
         if pane:
             terminal.run(profile, pane.cwd, pane.command, pane.draft, pane.suggestion)
         else:
-            terminal.run(profile)
+            terminal.run(profile, folder)
         return terminal
 
     def _create_dock(

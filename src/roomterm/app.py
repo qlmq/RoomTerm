@@ -4,8 +4,10 @@ import ctypes
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from roomterm import elevation
+from roomterm.open_request import parse
 from roomterm.paths import DATA_DIR, SESSION_FILE
 from roomterm.single_instance import SingleInstance
 
@@ -29,13 +31,17 @@ def configure_qt() -> None:
 def main() -> int:
     # For a restart: Qt's setup changes the variables, and would again each time.
     environment = os.environ.copy()
-    request = elevation.from_arguments(sys.argv[1:])
+    for_admin = elevation.from_arguments(sys.argv[1:])
+    request = parse(sys.argv[1:]) if for_admin == elevation.Request() else None
+    # Not in the folder to open: Python and the search for a shell's program would also
+    # look there, and it could not be deleted.
+    os.chdir(Path(__file__).resolve().parents[1])
     is_elevated = elevation.is_elevated() or (
         # As the built-in administrator, whose programs all have the rights.
-        elevation.is_admin() and request != elevation.Request()
+        elevation.is_admin() and for_admin != elevation.Request()
     )
     instance = None if is_elevated else SingleInstance(DATA_DIR)
-    if instance and not instance.claim():
+    if instance and not instance.claim(request):
         return 0
     sys.setswitchinterval(_SWITCH_INTERVAL_S)
     configure_qt()
@@ -65,21 +71,27 @@ def main() -> int:
 
     manager = WindowManager(profiles, None if is_elevated else SESSION_FILE, is_elevated)
     if is_elevated:
-        if request.replaces and not elevation.take_over(request.replaces):
+        if for_admin.replaces and not elevation.take_over(for_admin.replaces):
             return 0
-        manager.reopen(request.windows)
+        manager.reopen(for_admin.windows)
         if manager.windows:
             manager.bring_to_front(manager.windows[-1])
+        elif request:
+            manager.open_request(request)
         else:  # None requested, or only one without panes.
-            manager.open_window(profiles.find(request.shell))
-    elif not manager.restore():
-        window = manager.create_window()
-        window.add_pane(ads.CenterDockWidgetArea)
-        window.add_pane(ads.RightDockWidgetArea)
-        window.show()
+            manager.open_window(profiles.find(for_admin.shell))
+    else:
+        is_restored = manager.restore()
+        if request:
+            manager.open_request(request)
+        elif not is_restored:
+            window = manager.create_window()
+            window.add_pane(ads.CenterDockWidgetArea)
+            window.add_pane(ads.RightDockWidgetArea)
+            window.show()
     if instance:
         manager.last_window_closed.connect(instance.release)
-        instance.listen(manager.open_window)
+        instance.listen(manager.open_request)
     exit_code = app.exec()
     if manager.restart_requested:
         # It keeps the administrator rights, but has no file with the windows then.

@@ -17,6 +17,7 @@ from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions, shells_with_claude
 from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
+from roomterm.open_request import DEFAULT_PLACE, PLACES, OpenRequest
 from roomterm.profiles import ProfileSet, ShellProfile
 from roomterm.session_library import EXIT, NAMED, REGULAR, WINDOW_CLOSED, KeptSession, SessionLibrary
 from roomterm.session_store import SavedWindow, load_session, save_session
@@ -87,13 +88,30 @@ class WindowManager(QObject):
         self.windows.append(window)
         return window
 
-    def open_window(self, profile: ShellProfile | None = None) -> None:
+    def open_request(self, request: OpenRequest | None) -> None:
+        """Open what another start asks for: a pane in a folder, or without a request a
+        window."""
+        if request is None:
+            self.open_window()
+            return
+        place = request.place or settings.get(settings.OPEN_FOLDER_IN, DEFAULT_PLACE)
+        if place == "window" or place not in PLACES or not self.windows:
+            self.open_window(folder=request.folder)
+            return
+        if dialog := QApplication.activeModalWidget():
+            dialog.activateWindow()
+            return
+        window = self.windows[-1]
+        self.bring_to_front(window)
+        window.open_folder(request.folder, place)
+
+    def open_window(self, profile: ShellProfile | None = None, folder: str | None = None) -> None:
         """Show a new window with a pane, in front of all others."""
         if dialog := QApplication.activeModalWidget():
             dialog.activateWindow()  # It would block the new window too.
             return
         window = self.create_window()
-        window.add_pane(ads.CenterDockWidgetArea, profile)
+        window.add_pane(ads.CenterDockWidgetArea, profile, folder=folder)
         window.show()
         self.bring_to_front(window)
 

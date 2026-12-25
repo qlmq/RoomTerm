@@ -211,10 +211,10 @@ def test_second_start_asks_the_running_one_for_a_window(tmp_path):
     pause(1000)
     assert second.poll() is None
     asked = []
-    first.listen(lambda: asked.append(True))
+    first.listen(asked.append)
     assert wait_until(lambda: asked and second.poll() is not None)
     pause(200)
-    assert (second.returncode, asked) == (0, [True])
+    assert (second.returncode, asked) == (0, [None])
 
     # Once it is closing, the next start runs by itself.
     first.release()
