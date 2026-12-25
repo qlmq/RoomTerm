@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+# None of these may import Qt, which takes far longer than asking a RoomTerm already running.
 from roomterm import elevation
 from roomterm.open_request import parse
 from roomterm.paths import DATA_DIR, SESSION_FILE
@@ -29,8 +30,6 @@ def configure_qt() -> None:
 
 
 def main() -> int:
-    # For a restart: Qt's setup changes the variables, and would again each time.
-    environment = os.environ.copy()
     for_admin = elevation.from_arguments(sys.argv[1:])
     request = parse(sys.argv[1:]) if for_admin == elevation.Request() else None
     # Not in the folder to open: Python and the search for a shell's program would also
@@ -49,7 +48,7 @@ def main() -> int:
     import PySide6QtAds as ads
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from roomterm import i18n, pasted_images, theme
+    from roomterm import environment, i18n, pasted_images, theme
     from roomterm.appearance import load_appearance
     from roomterm.i18n import tr
     from roomterm.profiles import load_profiles
@@ -66,7 +65,8 @@ def main() -> int:
     try:
         profiles = load_profiles()
     except (OSError, ValueError, KeyError, TypeError) as error:
-        QMessageBox.critical(None, "RoomTerm", tr("The profiles could not be loaded:\n{error}").format(error=error))
+        message = tr("The profiles could not be loaded:\n{error}").format(error=error)
+        QMessageBox.critical(None, "RoomTerm", message)
         return 1
 
     manager = WindowManager(profiles, None if is_elevated else SESSION_FILE, is_elevated)
@@ -97,6 +97,6 @@ def main() -> int:
     if manager.restart_requested:
         # It keeps the administrator rights, but has no file with the windows then.
         again = elevation.Request(windows=manager.last_states if is_elevated else [])
-        arguments = elevation.to_arguments(again)
-        subprocess.Popen([sys.executable, "-m", "roomterm", *arguments], env=environment)
+        arguments = [sys.executable, "-m", "roomterm", *elevation.to_arguments(again)]
+        subprocess.Popen(arguments, env=environment.for_programs())
     return exit_code

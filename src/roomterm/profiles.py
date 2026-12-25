@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from roomterm import paths, settings
+from roomterm.json_files import read_json
 
 
 @dataclass(frozen=True)
@@ -21,9 +21,9 @@ class ShellProfile:
     @property
     def working_directory(self) -> str:
         """Start directory, or the home directory if the configured one is missing."""
-        path = Path(self.cwd)  # As it is first: a folder can really be called %TEMP%.
+        path = Path(self.cwd or "~")  # As it is first: a folder can really be called %TEMP%.
         if not path.is_dir():
-            path = Path(os.path.expandvars(self.cwd)).expanduser()
+            path = Path(os.path.expandvars(path)).expanduser()
         return str(path if path.is_dir() else Path.home())
 
 
@@ -47,10 +47,11 @@ def load_profiles() -> ProfileSet:
     profiles = {profile.name: profile for profile in installed_shells()}
     default = settings.get(settings.DEFAULT_SHELL, "")
     if paths.USER_PROFILES_FILE.is_file():
-        # utf-8-sig: Windows PowerShell and older editors write a BOM.
-        data = json.loads(paths.USER_PROFILES_FILE.read_text(encoding="utf-8-sig"))
+        data = read_json(paths.USER_PROFILES_FILE)
         for item in data["profiles"]:
             profile = ShellProfile(**item)
+            if not (isinstance(profile.command, list) and profile.command):
+                raise ValueError(f'"command" of {profile.name} is not a list like ["cmd.exe"]')
             profiles[profile.name] = profile
         default = default or data.get("default", "")
     if not profiles:

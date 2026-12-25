@@ -14,18 +14,16 @@ from ctypes import wintypes
 from functools import partial
 from pathlib import Path
 
+from roomterm import elevation
 from roomterm.open_request import OpenRequest
 
 _START_TIMEOUT_S = 15
 _ERROR_ALREADY_EXISTS = 183
-_ASFW_ANY = 0xFFFFFFFF
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
 _kernel32.CreateMutexW.restype = wintypes.HANDLE
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-_user32 = ctypes.WinDLL("user32")
-_user32.AllowSetForegroundWindow.argtypes = (wintypes.DWORD,)
 
 
 class SingleInstance:
@@ -39,9 +37,8 @@ class SingleInstance:
     def claim(self, request: OpenRequest | None = None) -> bool:
         """True if this process is the one to run. Otherwise the running one has been
         asked for that, or for a window, and this process should end."""
-        # Only this process, started by the user just now, may bring a window to the
-        # front; pass that on.
-        _user32.AllowSetForegroundWindow(_ASFW_ANY)
+        # Only this process, which the user has started just now, may do that itself.
+        elevation.allow_foreground()
         deadline = time.monotonic() + _START_TIMEOUT_S
         while True:
             mutex = _kernel32.CreateMutexW(None, False, f"Local\\{self._name}")

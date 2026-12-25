@@ -1,6 +1,7 @@
 """Shell detection, the shell buttons, which shell a pane gets, and its folder."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -37,6 +38,25 @@ def test_own_profiles_are_added_and_replace_found_ones():
     for chosen, default in (("Mine", "Mine"), ("Removed", "PowerShell")):
         settings.update({settings.DEFAULT_SHELL: chosen})
         assert load_profiles().default.name == default
+
+
+@pytest.mark.parametrize("command", ["cmd.exe /k ver", []])
+def test_own_profile_without_a_usable_command(command):
+    paths.USER_PROFILES_FILE.parent.mkdir(exist_ok=True)
+    profile = {"name": "Mine", "command": command}
+    paths.USER_PROFILES_FILE.write_text(json.dumps({"profiles": [profile]}))
+    with pytest.raises(ValueError, match="Mine"):  # Reported at the start.
+        load_profiles()
+
+
+def test_folder_to_start_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORK", str(tmp_path))
+    home = str(Path.home())
+    for cwd, folder in (
+        ("~", home), ("", home), ("gone", home), ("%WORK%", str(tmp_path)),
+        (str(tmp_path), str(tmp_path)),
+    ):  # fmt: skip
+        assert ShellProfile("X", ["x"], cwd).working_directory == folder
 
 
 def test_every_profile_has_an_icon():
@@ -111,3 +131,13 @@ def test_own_commands_and_prompts_are_kept():
     assert prompt.env["PROMPT"].endswith("$G")
     bash = reporting_folder(ShellProfile("bash", ["bash.exe"], env={"PROMPT_COMMAND": "mine"}))
     assert bash.env["PROMPT_COMMAND"].startswith("mine\n")
+
+
+def test_shells_of_a_roomterm_started_from_one_of_its_shells(monkeypatch):
+    for command, name in (["cmd.exe"], "PROMPT"), (["bash.exe"], "PROMPT_COMMAND"):
+        for own in "", "mine":
+            shell = ShellProfile("Shell", command)
+            monkeypatch.setenv(name, own)
+            outer = reporting_folder(shell).env[name]
+            monkeypatch.setenv(name, outer)
+            assert reporting_folder(shell).env[name] == outer

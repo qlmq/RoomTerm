@@ -6,8 +6,9 @@ for everything in its colors instead."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,6 @@ from roomterm.appearance import COLOR_SCHEMES, Appearance, TabStyle, is_dark
 from roomterm.profiles import ShellProfile
 
 _ICONS = Path(__file__).with_name("icons")
-
 
 # Of everything but the terminals, after the font chosen in the settings.
 _FONTS = ["Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI"]
@@ -99,6 +99,7 @@ _DOCK_ICONS = {
     "tabCloseButton": (ads.TabCloseIcon, "tab-close"),
     "tabsMenuButton": (ads.DockAreaMenuIcon, "tabs-menu"),
 }
+
 
 def _window_style(c: Colors) -> str:
     return f"""
@@ -259,7 +260,6 @@ QDialog {{ background: {c.dialog}; }}
 _TILE_COLORS = {"wsl": "#c26a10", "git": "#c8402a"}
 _OWN_TILE_COLOR = "#23786f"
 
-
 WORKING_STEPS = 10  # Of a turn of `working_icon`.
 
 
@@ -280,13 +280,8 @@ def shell_icon(profile: ShellProfile) -> QIcon:
     if (_ICONS / f"shell-{profile.icon}.svg").is_file():
         return icon(f"shell-{profile.icon}")
     letter = "$" if profile.icon == "git" else profile.name[:1].upper()
-    result = QIcon()
-    for size in (16, 24, 32, 48):
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.scale(size / 16, size / 16)
+
+    def paint(painter: QPainter) -> None:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(_TILE_COLORS.get(profile.icon, _OWN_TILE_COLOR)))
         painter.drawRoundedRect(QRectF(0.5, 1, 15, 14), 3.5, 3.5)
@@ -296,27 +291,28 @@ def shell_icon(profile: ShellProfile) -> QIcon:
         painter.setFont(font)
         painter.setPen(QColor("#ffffff"))
         painter.drawText(QRectF(0, 0.5, 16, 15), Qt.AlignmentFlag.AlignCenter, letter)
-        painter.end()
-        result.addPixmap(pixmap)
+
+    result = QIcon()
+    for scale in (1, 1.5, 2, 3):
+        result.addPixmap(_painted(QSize(16, 16), paint, scale))
     return result
 
 
 def scheme_icon(scheme: dict[str, Any]) -> QIcon:
     """A strip of the scheme's background with its text and main ANSI colors."""
-    pixmap = QPixmap(SCHEME_ICON_SIZE * 2)  # Sharp on scaled displays too.
+    width, height = SCHEME_ICON_SIZE.toTuple()
+
+    def paint(painter: QPainter) -> None:
+        painter.setPen(QColor(128, 128, 128, 110))
+        painter.setBrush(QColor(scheme["background"]))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 4, 4)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for index, color in enumerate([scheme["foreground"], *scheme["ansi"][1:7]]):
+            painter.setBrush(QColor(color))
+            painter.drawEllipse(QRectF(6 + index * 9, height / 2 - 3, 6, 6))
+
+    pixmap = _painted(SCHEME_ICON_SIZE, paint, 2)  # Sharp on scaled displays too.
     pixmap.setDevicePixelRatio(2)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QColor(128, 128, 128, 110))
-    painter.setBrush(QColor(scheme["background"]))
-    width, height = SCHEME_ICON_SIZE.width(), SCHEME_ICON_SIZE.height()
-    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 4, 4)
-    painter.setPen(Qt.PenStyle.NoPen)
-    for index, color in enumerate([scheme["foreground"], *scheme["ansi"][1:7]]):
-        painter.setBrush(QColor(color))
-        painter.drawEllipse(QRectF(6 + index * 9, height / 2 - 3, 6, 6))
-    painter.end()
     result = QIcon()
     # Without the second one, Qt would tint the icon of the selected row.
     for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
@@ -326,16 +322,16 @@ def scheme_icon(scheme: dict[str, Any]) -> QIcon:
 
 def icon(name: str, c: Colors | None = None) -> QIcon:
     """An icon from icons/, with its placeholder colors replaced by these, or by those in
-    use. That of the app, for the taskbar, and those of the shells stay as they are."""
+    use. Those of the shells stay as they are."""
     svg = (_ICONS / f"{name}.svg").read_text(encoding="utf-8")
-    if name != "app" and not name.startswith("shell-"):
+    if not name.startswith("shell-"):
         svg = _recolored(svg, c or _colors)
     return QIcon(_render(svg))  # A copy: the docking library deletes those it is given.
 
 
-def logo(c: Colors) -> QIcon:
-    """The app icon for the title bar, in these colors."""
-    return _render(_recolored((_ICONS / "app.svg").read_text(encoding="utf-8"), c))
+def app_icon() -> QIcon:
+    """For the taskbar and the like: in its own colors, and also large."""
+    return _render((_ICONS / "app.svg").read_text(encoding="utf-8"), 256)
 
 
 def _recolored(svg: str, c: Colors) -> str:
@@ -345,19 +341,27 @@ def _recolored(svg: str, c: Colors) -> str:
     return re.sub("|".join(shown), lambda found: shown[found[0]], svg)
 
 
-@cache
-def _render(svg: str) -> QIcon:
+@lru_cache(maxsize=256)
+def _render(svg: str, *more_sizes: int) -> QIcon:
     renderer = QSvgRenderer(svg.encode())
     result = QIcon()
     # The sizes used, at the usual display scales, so that Qt need not resize them.
-    for size in sorted({round(n * s) for n in (10, 16, 18) for s in _SCALES} | {48, 256}):
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        renderer.render(painter)
-        painter.end()
-        result.addPixmap(pixmap)
+    for size in sorted({round(n * s) for n in (10, 16, 18) for s in _SCALES} | {*more_sizes}):
+        result.addPixmap(_painted(QSize(size, size), renderer.render))
     return result
+
+
+def _painted(size: QSize, paint: Callable[[QPainter], None], scale: float = 1) -> QPixmap:
+    """What `paint` draws on nothing within that size, enlarged by the scale."""
+    pixmap = QPixmap(size * scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(scale, scale)
+    paint(painter)
+    painter.end()
+    # A copy, since the pixmap keeps what painted it, which takes far more memory.
+    return pixmap.copy()
 
 
 def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
@@ -398,7 +402,7 @@ def apply(app: QApplication, appearance: Appearance = Appearance()) -> None:
     # Once more: the first style sheet gives menus and lists the fonts of Windows. Setting
     # the font only here would not reach the widgets of an open dialog.
     app.setFont(font)
-    app.setWindowIcon(icon("app"))
+    app.setWindowIcon(app_icon())
     # Docking buttons made from now on; `refresh_dock_icons` updates the others.
     for kind, name in _DOCK_ICONS.values():
         ads.CDockManager.iconProvider().registerCustomIcon(kind, icon(name))

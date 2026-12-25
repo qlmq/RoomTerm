@@ -91,6 +91,12 @@ def test_second_start_passes_its_request_on(tmp_path, folder):
     first.release()
 
 
+def test_passing_a_request_on_does_without_qt():
+    script = "import sys, roomterm.app; print([m for m in sys.modules if 'PySide' in m])"
+    found = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert found.stdout.strip() == "[]", found.stderr
+
+
 @pytest.fixture
 def window(window):
     window.add_pane(TAB)

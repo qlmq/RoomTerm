@@ -4,7 +4,7 @@ import ctypes
 from ctypes import wintypes
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QApplication
@@ -207,11 +207,30 @@ def icon_colors(icon):
 def test_icons_have_the_colors_of_the_scheme():
     for scheme in ("Campbell", "Solarized Light"):
         shown = theme.Colors.of(scheme)
-        for icon in (theme.logo(shown), theme.icon("color-scheme", shown)):
-            assert {shown.accent, shown.text, shown.muted} <= icon_colors(icon)
-        # In the taskbar, and those of the shells.
-        for name in ("app", "shell-cmd"):
-            assert icon_colors(theme.icon(name, shown)) == icon_colors(theme.icon(name))
+        for name in ("app", "color-scheme"):
+            colors = icon_colors(theme.icon(name, shown))
+            assert {shown.accent, shown.text, shown.muted} <= colors
+        assert icon_colors(theme.icon("shell-cmd", shown)) == icon_colors(theme.icon("shell-cmd"))
+    assert QSize(256, 256) in theme.app_icon().availableSizes()
+
+
+def test_trying_schemes_takes_little_memory():
+    """Every one has icons of its own: once there were almost 20 MB for each."""
+    before = private_bytes()
+    for scheme in COLOR_SCHEMES:
+        for name in ("app", "settings", "shield", "close", "tab-close", "minimize"):
+            theme.icon(name, theme.Colors.of(scheme))
+    assert private_bytes() - before < 80e6
+
+
+def private_bytes():
+    """The memory that only this process uses."""
+    kernel32 = ctypes.WinDLL("kernel32")
+    counters = (ctypes.c_size_t * 10)()  # The size of the structure is the first field.
+    counters[0] = size = ctypes.sizeof(counters)
+    process = wintypes.HANDLE(-1)  # The current one.
+    assert kernel32.K32GetProcessMemoryInfo(process, counters, size)
+    return counters[9]
 
 
 def test_window_buttons_have_the_colors(window):

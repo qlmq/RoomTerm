@@ -137,7 +137,7 @@ class ConPty:
             _kernel32.CloseHandle(handle)
             self._handles.remove(handle)
 
-    def start(self, command_line: str, cwd: str, env: dict[str, str] | None) -> None:
+    def start(self, command_line: str, cwd: str, env: dict[str, str]) -> None:
         """Start the program. Raises OSError on failure, which discards the console."""
         try:
             self._start_program(command_line, cwd, env)
@@ -145,7 +145,7 @@ class ConPty:
             self.discard()
             raise
 
-    def _start_program(self, command_line, cwd, env) -> None:
+    def _start_program(self, command_line: str, cwd: str, env: dict[str, str]) -> None:
         # Children inherit an "ignore Ctrl+C" flag that some launchers set on us.
         _kernel32.SetConsoleCtrlHandler(None, False)
         console = self._console
@@ -166,16 +166,16 @@ class ConPty:
             # Without this flag the program would write to our own stdout.
             startup.dwFlags = _STARTF_USESTDHANDLES
             startup.lpAttributeList = ctypes.addressof(attributes)
-            environment = None
-            if env is not None:
-                block = "".join(f"{key}={value}\0" for key, value in env.items())
-                environment = ctypes.create_unicode_buffer(block)
+            # Windows looks variables up in this order.
+            names = sorted(env, key=str.upper)
+            block = "".join(f"{name}={env[name]}\0" for name in names)
             process = _PROCESS_INFORMATION()
             _check(
                 _kernel32.CreateProcessW(
                     None, ctypes.create_unicode_buffer(command_line), None, None, False,
                     _EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT,
-                    environment, cwd, ctypes.byref(startup), ctypes.byref(process),
+                    ctypes.create_unicode_buffer(block), cwd,
+                    ctypes.byref(startup), ctypes.byref(process),
                 )  # fmt: skip
             )
         finally:
@@ -189,11 +189,12 @@ class ConPty:
     def read(self) -> bytes:
         """Block for output; b"" once the console has closed."""
         count = wintypes.DWORD()
-        if not _kernel32.ReadFile(
+        while _kernel32.ReadFile(
             self._output, self._buffer, _READ_SIZE, ctypes.byref(count), None
         ):
-            return b""
-        return self._buffer.raw[: count.value] if count.value else self.read()
+            if count.value:
+                return self._buffer.raw[: count.value]
+        return b""
 
     def write(self, data: bytes) -> bool:
         """Block until all of `data` is written; False once the console has closed."""

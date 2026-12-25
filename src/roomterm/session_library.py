@@ -5,13 +5,12 @@ Each is a file of its own in a folder. Named sessions stay until they are delete
 
 from __future__ import annotations
 
-import json
 import secrets
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from roomterm.json_files import set_aside, write_json
+from roomterm.json_files import read_json, set_aside, write_json
 from roomterm.session_store import SavedWindow, window_from_json, window_to_json
 
 FORMAT_VERSION = 1
@@ -47,7 +46,7 @@ class SessionLibrary:
     def get(self, session_id: str) -> KeptSession | None:
         path = self._path(session_id)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = read_json(path)
             if data["version"] != FORMAT_VERSION or data["kind"] not in KINDS:
                 raise ValueError("unsupported")
             return KeptSession(
@@ -93,7 +92,9 @@ class SessionLibrary:
         """Replace one window of a session, unless it is gone or nothing changed."""
         session = self.get(session_id)
         window = _unlinked(window)
-        if session is None or not window.panes or session.windows[slot] == window:
+        if session is None or slot >= len(session.windows) or not window.panes:
+            return
+        if session.windows[slot] == window:
             return
         windows = [*session.windows[:slot], window, *session.windows[slot + 1 :]]
         self._write(replace(session, windows=windows, saved_at=datetime.now()))

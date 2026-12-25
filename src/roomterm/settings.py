@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
+from contextlib import suppress
 from typing import Any
 
 from roomterm import paths
-from roomterm.json_files import set_aside, write_json
+from roomterm.json_files import read_json, set_aside, write_json
 
 DEFAULT_SHELL = "default_shell"  # Profile name.
 NEW_TAB_USES_DEFAULT = "new_tab_uses_default_shell"  # Not that of the current pane.
@@ -21,13 +21,14 @@ TAB_LIST_WIDTH = "tab_list_width"  # In pixels, as last dragged.
 
 
 def _read() -> dict[str, Any]:
+    """Raises OSError if there are settings that cannot be read."""
     try:
-        data = json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8-sig"))
+        data = read_json(paths.SETTINGS_FILE)
         if isinstance(data, dict):
             return data
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
+    except ValueError:
         pass
     set_aside(paths.SETTINGS_FILE)
     return {}
@@ -35,8 +36,11 @@ def _read() -> dict[str, Any]:
 
 def get[T](key: str, default: T) -> T:
     """The saved value, or `default` if there is none of the same type."""
-    value = _read().get(key)
-    return value if isinstance(value, type(default)) else default
+    with suppress(OSError):
+        value = _read().get(key)
+        if isinstance(value, type(default)):
+            return value
+    return default
 
 
 def update(values: dict[str, Any]) -> None:

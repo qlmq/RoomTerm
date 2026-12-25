@@ -1,5 +1,8 @@
 """What the tests with windows have in common."""
 
+import nt
+import sys
+
 import PySide6QtAds as ads
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QFontInfo
@@ -49,6 +52,12 @@ def focus(window, dock):
     assert wait_until(lambda: window.focused_pane() is dock and dock.widget().hasFocus())
 
 
+def in_use(window):
+    """The title of the pane that gets what is typed, if RoomTerm knows of it."""
+    dock = window.focused_pane()
+    return dock.windowTitle() if dock and dock.widget().hasFocus() else None
+
+
 def actions(menu):
     """What a menu offers."""
     return {action.text(): action for action in menu.actions() if action.isVisible()}
@@ -72,6 +81,22 @@ def shown_font(widget):
     widget.ensurePolished()
     font = QFontInfo(widget.font())
     return font.family(), round(font.pointSizeF())
+
+
+def install_claude(stand_in, tmp_path, monkeypatch):
+    """Have the shells start this script as `claude`. Returns its folder for the sessions."""
+    folder, programs = tmp_path / "claude", tmp_path / "bin"
+    for name in ("sessions", "projects/some-project"):
+        (folder / name).mkdir(parents=True)
+    programs.mkdir()
+    script = programs / "stand_in.py"
+    script.write_text(stand_in, encoding="utf-8")
+    (programs / "claude.cmd").write_text(f'@"{sys.executable}" "{script}" %*\n')
+    path = next(name for name in nt.environ if name.upper() == "PATH")
+    monkeypatch.setitem(nt.environ, path, f"{programs};{nt.environ[path]}")
+    monkeypatch.setitem(nt.environ, "CLAUDE_CONFIG_DIR", str(folder))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))  # For RoomTerm itself.
+    return folder
 
 
 def shells_run(window):

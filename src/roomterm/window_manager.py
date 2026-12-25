@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 import sys
-import time
 from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 
 import PySide6QtAds as ads
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar, virtual_desktops
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions, shells_with_claude
 from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
+from roomterm.messages import confirm, report
 from roomterm.open_request import DEFAULT_PLACE, PLACES, OpenRequest
 from roomterm.profiles import ProfileSet, ShellProfile
-from roomterm.session_library import EXIT, NAMED, REGULAR, WINDOW_CLOSED, KeptSession, SessionLibrary
+from roomterm.session_library import (
+    EXIT,
+    NAMED,
+    REGULAR,
+    WINDOW_CLOSED,
+    KeptSession,
+    SessionLibrary,
+)
 from roomterm.session_store import SavedWindow, load_session, save_session
 from roomterm.terminal_widget import TerminalWidget
 
@@ -139,8 +146,7 @@ class WindowManager(QObject):
         try:
             elevation.start(request, int(window.winId()))
         except OSError as error:
-            message = tr("RoomTerm could not be started as administrator:\n{error}")
-            QMessageBox.warning(window, "RoomTerm", message.format(error=error))
+            report(window, tr("RoomTerm could not be started as administrator:\n{error}"), error)
 
     def hand_over(self, window: MainWindow) -> None:
         """Close the window: the elevated process is ready to open its panes."""
@@ -367,11 +373,7 @@ class WindowManager(QObject):
             return True
         if window.isMinimized():  # Closed from the taskbar.
             self.bring_to_front(window)
-        buttons = QMessageBox.StandardButton
-        answer = QMessageBox.question(
-            window, "RoomTerm", question, buttons.Yes | buttons.No, buttons.No
-        )
-        return answer == buttons.Yes
+        return confirm(window, question)
 
     def autosave(self) -> None:
         """Save if anything changed, in case RoomTerm does not get to close normally."""
@@ -392,8 +394,7 @@ class WindowManager(QObject):
         try:
             save_session(self._session_path, states)
         except OSError as error:
-            message = tr("The layout could not be saved:\n{error}").format(error=error)
-            QMessageBox.warning(self.windows[-1], "RoomTerm", message)
+            report(self.windows[-1], tr("The layout could not be saved:\n{error}"), error)
 
     def _keep(self, kind: str, states: list[SavedWindow]) -> None:
         if self.library is None:

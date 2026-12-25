@@ -49,6 +49,7 @@ class TerminalWidget(TerminalView):
         self.profile: ShellProfile | None = None
         self.session: PtySession | None = None
         self.cwd: str | None = None  # Unknown until the shell tells it, if it does.
+        self.last_use = 0  # More than that of the panes used before.
         # Of Claude Code running in it, as last seen, if it does. The pane's icon shows it.
         self.claude_status: str | None = None
         # To put into its input box once that shows up: the draft and the suggestion.

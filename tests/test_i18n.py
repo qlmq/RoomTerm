@@ -65,10 +65,3 @@ def test_added_file_becomes_a_language_and_bad_ones_do_not_break(tmp_path, monke
     for code in ("bad", "list", "missing"):
         assert i18n.load(code)
         assert i18n.tr("Close") == "Close"
-
-
-def test_broken_settings_file_is_set_aside(settings_file):
-    settings_file.parent.mkdir()
-    settings_file.write_text("{oops")
-    assert i18n.saved_language() == "en"
-    assert settings_file.with_name("settings.json.broken").exists()

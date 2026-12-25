@@ -137,4 +137,5 @@ def test_session_is_described_by_chosen_names():
     panes = [saved("Shell (2)"), saved("Logs"), saved("Shell", None)]
     unnamed = SavedWindow(b"", b"", panes)
     assert describe([unnamed]) == "Project, Logs, Shell"
-    assert describe([SavedWindow(b"", b"", panes, name="Work"), unnamed]) == "Work, Project, Logs, ..."
+    work = SavedWindow(b"", b"", panes, name="Work")
+    assert describe([work, unnamed]) == "Work, Project, Logs, ..."

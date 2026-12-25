@@ -14,6 +14,7 @@ from PySide6.QtGui import QFont, QGlyphRun, QRawFont, QTextLayout, QTextOption
 _ASCII = "".join(map(chr, range(32, 127)))
 # Windows has many symbols, such as that for a pause, in this font and as colored emoji.
 _SYMBOL_FONT = "Segoe UI Symbol"
+_MAX_SHAPES = 4096
 
 
 class Shape(NamedTuple):
@@ -74,6 +75,8 @@ class Face:
         key = text, cell_width
         if shape := self._shapes.get(key):
             return shape
+        if len(self._shapes) >= _MAX_SHAPES:
+            self._shapes.clear()  # Every step of composing with an input method is a text.
         font = self._symbol_font if cell_width else self._font
         # Fonts often lack accents and the like as characters of their own.
         layout = QTextLayout(unicodedata.normalize("NFC", text), font)

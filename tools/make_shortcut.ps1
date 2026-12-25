@@ -15,7 +15,7 @@ $icon = Join-Path $root 'src\roomterm\icons\app.ico'
 $appName = 'RoomTerm'
 $appId = 'RoomTerm'  # Must match SetCurrentProcessExplicitAppUserModelID in app.py.
 
-if (-not (Test-Path $pythonw)) {
+if (-not (Test-Path -LiteralPath $pythonw)) {
     Write-Host "Not found: $pythonw"
     Write-Host 'Create the venv first:  uv sync'
     exit 1
@@ -96,7 +96,7 @@ public static class ShortcutAppId
 
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in $Folders) {
-    if (-not (Test-Path $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
     $path = Join-Path $folder "$appName.lnk"
     $link = $shell.CreateShortcut($path)
     $link.TargetPath = $pythonw

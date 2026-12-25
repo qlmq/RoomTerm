@@ -66,11 +66,18 @@ def test_changed_keys_work_and_do_not_reach_the_shell(window, terminal):
 
 def test_unusable_saved_keys_are_ignored():
     settings.update({shortcuts.SETTING: {
-        "new_tab": 5, "split_right": "A", "split_down": "Ctrl+C", "quit": "Ctrl+,", "close_pane": "",
-        "gone": "F1",
+        "new_tab": 5, "split_right": "A", "split_down": "Ctrl+C", "close_pane": "",
+        "gone": "F1", "restart": "F2", "quit": "F2",
     }})  # fmt: skip
-    expected = {k: v for k, v in DEFAULTS.items() if k != "close_pane"}
+    expected = {k: v for k, v in DEFAULTS.items() if k != "close_pane"} | {"restart": "F2"}
     assert texts(shortcuts.load()) == expected
+
+
+def test_chosen_keys_go_before_defaults():
+    """Which may be of a command that a later version added."""
+    settings.update({shortcuts.SETTING: {"quit": DEFAULTS["new_tab"]}})
+    expected = {k: v for k, v in DEFAULTS.items() if k != "new_tab"}
+    assert texts(shortcuts.load()) == expected | {"quit": DEFAULTS["new_tab"]}
 
 
 def test_settings_page(window):

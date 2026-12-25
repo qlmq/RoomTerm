@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -47,14 +46,12 @@ from roomterm.appearance import (
     text_families,
 )
 from roomterm.i18n import tr
+from roomterm.messages import report
 from roomterm.native_frame import set_caption_color
 from roomterm.open_request import DEFAULT_PLACE
 from roomterm.profiles import ProfileSet
 from roomterm.scheme_list import STYLE_DELAY_MS, SchemeList
 from roomterm.terminal_widget import TerminalPreview
-
-
-STYLE_DELAY_MS = 80
 
 # What PowerShell and common tools look like: prompt, colored output, all 16 colors.
 _PREVIEW_TEXT = (
@@ -611,13 +608,8 @@ class SettingsDialog(QDialog):
         values: dict[str, Any] = {}
         for page in self.pages:
             values |= page.values()
-        try:
-            settings.update(values)
-        except OSError as error:
-            message = tr("The settings could not be saved:\n{error}").format(error=error)
-            QMessageBox.warning(self, "RoomTerm", message)
-            return
-        super().accept()
+        if save_settings(self, values):
+            super().accept()
 
     @staticmethod
     def _with_heading(page: SettingsPage) -> QWidget:
@@ -630,6 +622,16 @@ class SettingsDialog(QDialog):
         layout.addWidget(heading)
         layout.addWidget(page, 1)
         return widget
+
+
+def save_settings(parent: QWidget, values: dict[str, Any]) -> bool:
+    """Tells the user if it fails."""
+    try:
+        settings.update(values)
+    except OSError as error:
+        report(parent, tr("The settings could not be saved:\n{error}"), error)
+        return False
+    return True
 
 
 class _NumberBox(QSpinBox):

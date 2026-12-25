@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import base64
-import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path, PureWindowsPath
 
 from roomterm.i18n import tr
-from roomterm.json_files import set_aside, write_json
+from roomterm.json_files import read_json, set_aside, write_json
 
 FORMAT_VERSION = 2  # 1 had a single window's keys at the top level.
 
@@ -58,43 +57,31 @@ def load_session(path: Path) -> list[SavedWindow]:
     An unusable file is kept as `*.broken`, since the next save replaces it.
     """
     try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
-    except (OSError, UnicodeDecodeError):
-        text = ""
-    try:
-        data = json.loads(text)
+        data = read_json(path)
         if data["version"] == 1:
             return [window_from_json(data)]
         if data["version"] != FORMAT_VERSION:
             raise ValueError(f"unsupported version {data['version']}")
         return [window_from_json(window) for window in data["windows"]]
-    except (ValueError, KeyError, TypeError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError):
         set_aside(path)
         return []
 
 
 def window_to_json(window: SavedWindow) -> dict:
-    return {
-        "geometry": base64.b64encode(window.geometry).decode("ascii"),
-        "dock_state": base64.b64encode(window.dock_state).decode("ascii"),
-        "panes": [asdict(pane) for pane in window.panes],
-        "focused": window.focused,
-        "session": window.session,
-        "slot": window.slot,
-        "name": window.name,
-        "color_scheme": window.color_scheme,
-        "has_list": window.has_list,
-        "list_width": window.list_width,
-        "list_height": window.list_height,
-        "desktop": window.desktop,
-    }
+    data = asdict(window)
+    for key in ("geometry", "dock_state"):
+        data[key] = base64.b64encode(data[key]).decode("ascii")
+    return data
 
 
 def window_from_json(data: dict) -> SavedWindow:
     """Raises ValueError, KeyError or TypeError if the data is unusable."""
-    panes = [SavedPane(**pane) for pane in data["panes"]]
+    # Without what later versions may add.
+    known = [field.name for field in fields(SavedPane)]
+    panes = [SavedPane(**{k: pane[k] for k in known if k in pane}) for pane in data["panes"]]
     if len({pane.id for pane in panes}) != len(panes):
         raise ValueError("duplicate pane id")
     return SavedWindow(

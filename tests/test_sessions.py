@@ -48,10 +48,16 @@ def test_naming_an_automatic_session_keeps_it(library):
     assert (kept.kind, kept.name, kept.windows) == (NAMED, "Mine", session.windows)
 
 
+def test_window_of_a_session_that_has_fewer_now(library):
+    session = library.add(NAMED, [window_with("a")], "Mine")
+    library.update_window(session.id, 1, window_with("b"))
+    assert library.get(session.id) == session
+
+
 def test_unusable_file_is_set_aside(library, tmp_path):
     session = library.add(NAMED, [window_with("a")], "Mine")
-    for name in ("bad", "old"):
-        (tmp_path / "sessions" / f"{name}.json").write_text('{"version": 0}' if name == "old" else "{")
+    for name, content in ("bad", "{"), ("old", '{"version": 0}'):
+        (tmp_path / "sessions" / f"{name}.json").write_text(content)
     assert library.sessions() == [session]
     assert len(list((tmp_path / "sessions").glob("*.broken"))) == 2
 
@@ -283,7 +289,8 @@ def test_dialog_saves_all_windows(manager, monkeypatch):
     assert rows(dialog) == {"Open windows": ["Work (2)", "Work"], "Saved sessions": ["Work"]}
 
     manager.windows[0].close()
-    for answered, count in ((QMessageBox.StandardButton.No, 2), (QMessageBox.StandardButton.Yes, 1)):
+    buttons = QMessageBox.StandardButton
+    for answered, count in (buttons.No, 2), (buttons.Yes, 1):
         monkeypatch.setattr(
             QMessageBox, "question", lambda *args: (questions.append(args[2]), answered)[1]
         )

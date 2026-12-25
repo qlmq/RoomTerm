@@ -1,9 +1,10 @@
 import gc
 
 import pytest
-from PySide6.QtCore import QEvent, QMimeData
+from PySide6.QtCore import QEvent, QMimeData, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from common import PROFILES
 from hidden_desktop import hide_windows
@@ -33,6 +34,9 @@ def app():
 def no_leftovers(app):
     """Widgets that stay would slow down the later tests: each new style is for all."""
     yield
+    if app.mouseButtons():  # QTest does not release the button after a double-click.
+        QTest.mouseRelease(QWidget(), Qt.MouseButton.LeftButton)
+        assert not app.mouseButtons()
     for widget in app.topLevelWidgets():
         widget.deleteLater()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -72,6 +76,15 @@ def clipboard(monkeypatch):
     clipboard = Clipboard()
     monkeypatch.setattr(QGuiApplication, "clipboard", lambda: clipboard)
     return clipboard
+
+
+@pytest.fixture(autouse=True)
+def no_history(monkeypatch):
+    """Keep what is typed into PowerShell out of the user's history of commands."""
+    from roomterm import shell_integration
+
+    command = "Set-PSReadLineOption -HistorySaveStyle SaveNothing; " + shell_integration._POWERSHELL
+    monkeypatch.setattr(shell_integration, "_POWERSHELL", command)
 
 
 @pytest.fixture(autouse=True)

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QSplitter
 from roomterm import settings
 from roomterm.session_store import window_from_json, window_to_json
 from roomterm.settings_dialog import SettingsDialog
-from common import BELOW, RIGHT, TAB, actions, docks, focus, pane
+from common import BELOW, RIGHT, TAB, actions, docks, focus, in_use, pane
 from qt_wait import pause, wait_until
 
 LEFT, MIDDLE = Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton
@@ -259,20 +259,27 @@ def test_heading_has_no_close_button(window, mode):
     assert button.size().isEmpty()
 
 
+def gets_the_keyboard_back(window, name):
+    """Once the new window of the list has come to the front."""
+    return not window._keyboard_timer.isActive() and in_use(window) == name
+
+
 def test_detached_list(window, start):
     window._list_dock.setFloating()
-    pause(50)
+    assert wait_until(lambda: gets_the_keyboard_back(window, "d"))
     expect(window, [["a", "b", "c+"], ["d+*"]])
     click(window, "a")
-    assert pane(window, "a").widget().hasFocus()
-    window.toggle_tab_list()
-    pause(50)
+    assert in_use(window) == "a"
     floating = window._list_dock.floatingDockContainer()
+    floating.activateWindow()
+    assert wait_until(floating.isActiveWindow) and not in_use(window)
+    window.toggle_tab_list()
+    assert wait_until(lambda: in_use(window) == "a")
     assert not has_list(window) and not floating.isVisible()
     window.toggle_tab_list()
     pause(50)
     assert has_list(window) and window._list_dock.isFloating()
-    assert window.focused_pane().widget().hasFocus()
+    assert in_use(window) == "a"
     window.manager.quit()
     again = start(restore=True).windows[0]
     pause(100)
@@ -280,6 +287,73 @@ def test_detached_list(window, start):
     again._list_dock.requestCloseDockWidget()  # As with its close button.
     pause(30)
     assert not has_list(again) and again.has_list is False
+
+
+def test_list_dragged_out_of_a_detached_window(window):
+    detached = pane(window, "d")
+    detached.setFloating()
+    move_list(window, RIGHT_SIDE, detached)
+    window._list_dock.setFloating()
+    assert wait_until(lambda: gets_the_keyboard_back(window, "d"))
+    assert window._list_dock.isFloating() and detached.isFloating()
+
+
+def detach_with_hidden_list(window):
+    """The pane d is the only one in its window then, with the list out of sight."""
+    detached = pane(window, "d")
+    detached.setFloating()
+    move_list(window, RIGHT_SIDE, detached)
+    window.toggle_tab_list()
+    focus(window, detached)
+    return detached
+
+
+def empty_windows(window):
+    """Detached ones with nothing to see in them."""
+    used = [dock.window() for dock in (*docks(window), window._list_dock) if not dock.isClosed()]
+    detached = window.dock_manager.floatingWidgets()
+    return [each for each in detached if each.isVisible() and each not in used]
+
+
+@pytest.mark.parametrize("others", ["abc", ""])
+def test_closing_a_pane_detached_with_the_hidden_list(window, others):
+    """Their window is hidden then, not gone, and would go on getting what is typed."""
+    detach_with_hidden_list(window)
+    for name in set("abc") - set(others):
+        pane(window, name).closeDockWidget()
+    window.close_current_pane()
+    in_front = "c" if others else None
+    assert wait_until(lambda: window.isActiveWindow() and in_use(window) == in_front)
+    assert not empty_windows(window)
+
+
+def test_moving_a_pane_away_from_the_hidden_list(window):
+    """Their window has nothing to show then. The list comes back in it."""
+    detached = detach_with_hidden_list(window)
+    beside = pane(window, "a").dockAreaWidget()
+    window.dock_manager.addDockWidgetTabToArea(detached, beside)  # As by dragging it there.
+    assert wait_until(lambda: not empty_windows(window))
+    assert wait_until(lambda: window.isActiveWindow() and in_use(window) == "d")
+    window.toggle_tab_list()
+    assert wait_until(window.tab_list.isVisible) and window._list_dock.isFloating()
+
+
+def test_detaching_what_is_detached_already(window):
+    """It would only leave the hidden list behind, in a window of its own."""
+    detached = detach_with_hidden_list(window)
+    floating, other = detached.floatingDockContainer(), pane(window, "c")
+
+    def detach(command):
+        window._commands[command].trigger()
+        pause(50)
+        assert not empty_windows(window)
+        return [dock.floatingDockContainer() is floating for dock in (detached, other)]
+
+    assert detach("detach_tab") == detach("detach_group") == [True, False]
+    window.dock_manager.addDockWidgetTabToArea(other, detached.dockAreaWidget())
+    focus(window, other)
+    assert detach("detach_group") == [True, True]
+    assert detach("detach_tab") == [True, False]
 
 
 def test_clicks_on_the_heading_do_nothing_to_panes(window):

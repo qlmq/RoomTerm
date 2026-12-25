@@ -71,6 +71,8 @@ _KEYS = {
 _KEYS |= {Qt.Key(Qt.Key.Key_A + n): chr(ord("a") + n) for n in range(26)}
 _KEYS |= {Qt.Key(Qt.Key.Key_0 + n): f"digit_{n}" for n in range(10)}
 _KEYS |= {Qt.Key(Qt.Key.Key_F1 + n): f"f{n + 1}" for n in range(24)}
+# With Ctrl, these stand for control characters. Which keys have them depends on the layout.
+_CONTROL_SIGNS = Qt.Key.Key_At, Qt.Key.Key_AsciiCircum, Qt.Key.Key_Underscore
 
 _BUTTONS = {
     Qt.MouseButton.LeftButton: vt.MOUSE_LEFT,
@@ -88,7 +90,9 @@ class TerminalView(QWidget):
         self._is_preview = is_preview
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, not is_preview)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # Not StrongFocus: when the pane in use is hidden, as by choosing another tab, Qt
+        # would pass the keyboard on to any other pane first.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setCursor(Qt.CursorShape.IBeamCursor)
         self.setMouseTracking(True)
         self.setAcceptDrops(not is_preview)
@@ -104,6 +108,7 @@ class TerminalView(QWidget):
         self._bar = (0, 0, 0)
         self._drag: str | None = None  # "text", "slider" or "program".
         self._drag_offset = 0
+        self._is_block = False  # The selection being made.
         self._autoscroll_lines = 0
         self._pointer = QPointF()
 
@@ -483,6 +488,8 @@ class TerminalView(QWidget):
         ctrl = bool(held & Qt.KeyboardModifier.ControlModifier)
         alt = bool(held & Qt.KeyboardModifier.AltModifier)
         key = event.key()
+        if ctrl and ord("A") <= event.nativeVirtualKey() <= ord("Z"):
+            key = event.nativeVirtualKey()  # Also where the layout has Cyrillic letters, say.
         if ctrl and not alt and key == Qt.Key.Key_C and (shift or self.selected_text()):
             self.copy_selection()
             return
@@ -490,6 +497,9 @@ class TerminalView(QWidget):
             shift and not ctrl and key == Qt.Key.Key_Insert
         ):
             self.paste()
+            return
+        if ctrl and not alt and key in _CONTROL_SIGNS:
+            self._type(chr(key & 0x1F))
             return
         text = event.text()
         if not text.isprintable() or (ctrl and not alt):
@@ -637,8 +647,8 @@ class TerminalView(QWidget):
         if self._drag == "slider":
             self._move_slider(round(event.position().y()))
         elif self._drag == "text":
-            is_block = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-            self._extend_selection(is_block)
+            self._is_block = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+            self._extend_selection()
         elif self._is_for_program(event):
             button = next((_BUTTONS[b] for b in _BUTTONS if event.buttons() & b), 0)
             self._report_mouse(vt.MOUSE_MOVE, button, event)
@@ -658,10 +668,10 @@ class TerminalView(QWidget):
             self.terminal.end_selection(*self._cell_under(event.position())[:2])
         self.update()
 
-    def _extend_selection(self, is_block: bool = False) -> None:
+    def _extend_selection(self) -> None:
         self._autoscroll_lines = self.terminal.extend_selection(
             *self._cell_under(self._pointer), self._cell_width,
-            self.terminal.rows * self._cell_height, is_block,
+            self.terminal.rows * self._cell_height, self._is_block,
         )  # fmt: skip
         if not self._autoscroll_lines:
             self._autoscroll_timer.stop()
@@ -705,8 +715,10 @@ class TerminalView(QWidget):
         return QRect(self.width() - _RIGHT, top, _RIGHT, length)
 
     def _move_slider(self, y: int) -> None:
+        if not (slider := self._slider()):
+            return  # The scrollback was cleared, or a program has the screen now.
         total, _, shown = self._bar
-        space = self.height() - self._slider().height()
+        space = self.height() - slider.height()
         if space > 0:
             part = min(max(0, (y - self._drag_offset) / space), 1)
             self.terminal.scroll_to(round(part * (total - shown)))

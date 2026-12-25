@@ -13,12 +13,10 @@ strings a translation lacks and entries no longer used.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
-
 from roomterm import settings
+from roomterm.json_files import read_json
 
 TRANSLATIONS_DIR = Path(__file__).with_name("translations")
 DEFAULT_LANGUAGE = "en"
@@ -43,7 +41,7 @@ def languages() -> dict[str, str]:
     found = {DEFAULT_LANGUAGE: "English"}
     for path in sorted(TRANSLATIONS_DIR.glob("*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            data = read_json(path)
             found[path.stem] = str(data.get(LANGUAGE_KEY) or path.stem)
         except (OSError, ValueError, AttributeError):
             continue
@@ -51,7 +49,7 @@ def languages() -> dict[str, str]:
 
 
 def read_translation(code: str) -> dict[str, str]:
-    data = json.loads((TRANSLATIONS_DIR / f"{code}.json").read_text(encoding="utf-8-sig"))
+    data = read_json(TRANSLATIONS_DIR / f"{code}.json")
     if not isinstance(data, dict):
         raise ValueError("not a JSON object")
     return {k: v for k, v in data.items() if k != LANGUAGE_KEY and isinstance(v, str) and v}
@@ -68,13 +66,7 @@ def load(code: str) -> str | None:
         _strings = read_translation(code)
     except (OSError, ValueError) as error:
         return f"{code}: {error}"
-    app = QCoreApplication.instance()
-    app.installTranslator(_DockTranslator(app))
-    # Qt's own texts, such as message box buttons.
-    qt = QTranslator(app)
-    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    if qt.load(f"qtbase_{code}", folder):
-        app.installTranslator(qt)
+    _translate_libraries(code)
     return None
 
 
@@ -82,11 +74,23 @@ def saved_language() -> str:
     return settings.get(LANGUAGE_SETTING, DEFAULT_LANGUAGE)
 
 
-class _DockTranslator(QTranslator):
-    """Feeds the docking library's texts from the same JSON file."""
+def _translate_libraries(code: str) -> None:
+    # Only here: a start that just asks the RoomTerm already running does without Qt.
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
 
-    def translate(self, context, text, _disambiguation=None, _n=-1) -> str | None:
-        return _strings.get(text) if context and context.startswith("ads::") else None
+    class DockTranslator(QTranslator):
+        """Feeds the docking library's texts from the same JSON file."""
 
-    def isEmpty(self) -> bool:
-        return False
+        def translate(self, context, text, _disambiguation=None, _n=-1) -> str | None:
+            return _strings.get(text) if context and context.startswith("ads::") else None
+
+        def isEmpty(self) -> bool:
+            return False
+
+    app = QCoreApplication.instance()
+    app.installTranslator(DockTranslator(app))
+    # Qt's own texts, such as message box buttons.
+    qt = QTranslator(app)
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if qt.load(f"qtbase_{code}", folder):
+        app.installTranslator(qt)

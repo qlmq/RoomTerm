@@ -18,12 +18,13 @@ import time
 import zlib
 from collections.abc import Sequence
 from ctypes import wintypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from roomterm.session_store import SavedWindow, window_from_json, window_to_json
 
 _TAKE_OVER_TIMEOUT_S = 10
+_MAX_LENGTH = 30_000  # Windows allows 32,767 characters for the whole command line.
 
 _CURRENT_PROCESS_TOKEN = -4
 _TOKEN_ELEVATION_TYPE = 18
@@ -108,12 +109,23 @@ def to_arguments(request: Request) -> list[str]:
     if request.shell:
         arguments.append(f"--shell={request.shell}")
     if request.windows:
-        data = json.dumps([window_to_json(window) for window in request.windows])
-        packed = base64.b64encode(zlib.compress(data.encode(), 9)).decode("ascii")
+        packed = _packed(request.windows)
+        if len(packed) > _MAX_LENGTH:  # What is in an input box can be of any length.
+            packed = _packed([_without_input(window) for window in request.windows])
         arguments.append(f"--windows={packed}")
     if request.replaces:
         arguments.append(f"--replaces={request.replaces}")
     return arguments
+
+
+def _packed(windows: list[SavedWindow]) -> str:
+    data = json.dumps([window_to_json(window) for window in windows])
+    return base64.b64encode(zlib.compress(data.encode(), 9)).decode("ascii")
+
+
+def _without_input(window: SavedWindow) -> SavedWindow:
+    panes = [replace(pane, draft=None, suggestion=None) for pane in window.panes]
+    return replace(window, panes=panes)
 
 
 def from_arguments(arguments: Sequence[str]) -> Request:

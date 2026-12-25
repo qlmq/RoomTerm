@@ -1,6 +1,7 @@
 """Runs real shells; needs Windows."""
 
 import ctypes
+import nt
 import os
 import re
 import time
@@ -93,6 +94,18 @@ def test_unacknowledged_output_is_bounded(shell):
 def test_missing_shell_is_reported():
     with pytest.raises(FileNotFoundError):
         PtySession(ShellProfile("x", ["no-such-shell.exe"])).start(80, 24)
+
+
+def test_shells_get_the_variables_from_before_the_start(monkeypatch):
+    monkeypatch.setitem(nt.environ, "RtMixedCase", "kept")
+    monkeypatch.setitem(nt.environ, "RtReplaced", "before")
+    monkeypatch.setenv("RTMIXEDCASE", "changed by a library")
+    monkeypatch.setenv("RTADDED", "by a library")
+    shell = Shell(ShellProfile("cmd", ["cmd.exe"], env={"RTREPLACED": "own", "RtNew": "too"}))
+    shell.session.write("set RT & exit\r")
+    assert wait_until(lambda: shell.exit_codes)
+    found = re.findall(r"^(rt\w+)=(.*?)\s*$", shell.text, re.IGNORECASE | re.MULTILINE)
+    assert found == [("RtMixedCase", "kept"), ("RtNew", "too"), ("RtReplaced", "own")]
 
 
 def test_rapid_open_and_close_leaves_no_shell_and_does_not_hang():

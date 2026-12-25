@@ -4,9 +4,8 @@ the interface, as chosen in the settings.
 The color schemes are in color_schemes.json: background, text, selection and "window"
 colors as in each scheme's editor theme, and the 16 ANSI colors from its own terminal
 colors. Where a scheme has none (Fluent and some of VS Code's themes) they are VS Code's
-defaults.
-Window colors too close to the terminal or too faint to read are adjusted. Licenses and sources are in
-docs/THIRD_PARTY_NOTICES.md.
+defaults. Window colors too close to the terminal or too faint to read are adjusted.
+Licenses and sources are in docs/THIRD_PARTY_NOTICES.md.
 """
 
 from __future__ import annotations

@@ -2,7 +2,6 @@
 draws the box in the same way."""
 
 import json
-import sys
 import time
 import uuid
 
@@ -14,7 +13,7 @@ from roomterm import ghostty_vt as vt, settings
 from roomterm.claude_input import Input, in_parts, read_input
 from roomterm.session_store import load_session
 from roomterm.settings_dialog import SettingsDialog
-from common import TAB, shells_run
+from common import TAB, install_claude, shells_run
 from qt_wait import pause, wait_until
 
 COLS = 40
@@ -127,16 +126,9 @@ def test_screens_without_a_box(screen):
 
 @pytest.fixture
 def claude(tmp_path, monkeypatch, request):
-    folder, programs = tmp_path / "claude", tmp_path / "bin"
-    for name in ("sessions", "projects/some-project"):
-        (folder / name).mkdir(parents=True)
+    stand_in = STAND_IN.replace("❯", getattr(request, "param", ">"))
+    folder = install_claude(stand_in, tmp_path, monkeypatch)
     (folder / "projects" / "some-project" / f"{SESSION}.jsonl").touch()
-    programs.mkdir()
-    script = programs / "stand_in.py"
-    script.write_text(STAND_IN.replace("❯", getattr(request, "param", ">")), encoding="utf-8")
-    (programs / "claude.cmd").write_text(f'@"{sys.executable}" "{script}"\n')
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))
-    monkeypatch.setenv("PATH", str(programs), prepend=";")
     settings.update({settings.RESTORE_CLAUDE_INPUT: True})
     return folder
 

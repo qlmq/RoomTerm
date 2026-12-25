@@ -12,7 +12,7 @@ from roomterm import claude_sessions, theme
 from roomterm.profiles import ProfileSet
 from roomterm.shell_integration import reported_folder
 from roomterm.shells import installed_shells
-from common import TAB, shells_run
+from common import TAB, install_claude, shells_run
 from qt_wait import wait_until
 
 SHELLS = [profile for profile in installed_shells() if profile.icon != "wsl"]
@@ -21,8 +21,9 @@ SHELLS = [profile for profile in installed_shells() if profile.icon != "wsl"]
 STAND_IN = """
 import json, os, pathlib, sys, time, uuid
 folder, cwd, args = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]), os.getcwd(), sys.argv[1:]
+is_resumed = args[:1] == ["--resume"]
 session = {"kind": "interactive", "cwd": cwd, "status": "idle",
-           "sessionId": args[1] if args[:1] == ["--resume"] else str(uuid.uuid5(uuid.NAMESPACE_URL, cwd))}
+           "sessionId": args[1] if is_resumed else str(uuid.uuid5(uuid.NAMESPACE_URL, cwd))}
 for place, data in ("sessions", session), ("starts", [cwd, args]):
     new = folder / f"{os.getpid()}.new"
     new.write_text(json.dumps(data))
@@ -34,15 +35,8 @@ time.sleep(60)
 @pytest.fixture
 def claude(tmp_path, monkeypatch):
     """Put the stand-in on the PATH; returns the folder it uses."""
-    folder, programs = tmp_path / "claude", tmp_path / "bin"
-    for name in ("sessions", "starts", "projects/some-project"):
-        (folder / name).mkdir(parents=True)
-    programs.mkdir()
-    script = programs / "stand_in.py"
-    script.write_text(STAND_IN)
-    (programs / "claude.cmd").write_text(f'@"{sys.executable}" "{script}" %*\n')
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))
-    monkeypatch.setenv("PATH", str(programs), prepend=";")
+    folder = install_claude(STAND_IN, tmp_path, monkeypatch)
+    (folder / "starts").mkdir()
     return folder
 
 
@@ -63,7 +57,7 @@ def with_claude(shell, folder):
     if shell.icon != "git":
         return shell
     # An exported function: a script would not run as a child of the shell here,
-    # unlike the real claude.exe. Not through os.environ, which changes the case.
+    # unlike the real claude.exe.
     python, script = Path(sys.executable), folder.parent / "bin" / "stand_in.py"
     function = f'() {{ "{python.as_posix()}" "{script.as_posix()}" "$@"; }}'
     return replace(shell, env={"BASH_FUNC_claude%%": function})

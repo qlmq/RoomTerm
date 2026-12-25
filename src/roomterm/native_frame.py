@@ -12,7 +12,7 @@ from ctypes import wintypes
 
 from PySide6.QtCore import QByteArray, QEvent, QPoint
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QMainWindow
+from PySide6.QtWidgets import QMainWindow, QWidget
 
 from roomterm.title_bar import TitleBar
 
@@ -53,6 +53,7 @@ _user32.DefWindowProcW.restype = ctypes.c_ssize_t
 _user32.SetWindowPos.argtypes = (
     wintypes.HWND, wintypes.HWND, *(ctypes.c_int,) * 4, wintypes.UINT,
 )  # fmt: skip
+_user32.GetActiveWindow.restype = wintypes.HWND
 _user32.IsZoomed.argtypes = (wintypes.HWND,)
 _user32.GetWindowPlacement.argtypes = (wintypes.HWND, ctypes.POINTER(_WindowPlacement))
 _user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
@@ -61,6 +62,12 @@ _dwmapi = ctypes.WinDLL("dwmapi")
 _dwmapi.DwmSetWindowAttribute.argtypes = (
     wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
 )  # fmt: skip
+
+
+def is_active_but_hidden(window: QWidget) -> bool:
+    """Whether Windows still sends the keys there. Qt hides a window without choosing another
+    one, and knows of no active one then. False while another program has the keys."""
+    return window.isHidden() and _user32.GetActiveWindow() == int(window.winId())
 
 
 def set_caption_color(hwnd: int, color: str) -> None:

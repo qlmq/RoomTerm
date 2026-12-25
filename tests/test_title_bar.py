@@ -56,7 +56,9 @@ def test_maximize_button_toggles_within_the_screen(window):
         for message in (nf.WM_NCLBUTTONDOWN, nf.WM_NCLBUTTONUP):
             user32.SendMessageW(int(window.winId()), message, nf.HTMAXBUTTON, 0)
         expected = window.screen().availableGeometry() if maximized else normal
-        assert wait_until(lambda: window.isMaximized() == maximized and window.geometry() == expected)
+        assert wait_until(
+            lambda: window.isMaximized() == maximized and window.geometry() == expected
+        )
     pause(50)
     assert window.geometry() == normal
 

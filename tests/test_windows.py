@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 from roomterm import lifetime, window_manager
 from roomterm.session_store import load_session
 from roomterm.single_instance import SingleInstance
-from common import RIGHT, TAB, actions, docks, focus, pane, shells_run, titles
+from common import BELOW, RIGHT, TAB, actions, docks, focus, in_use, pane, shells_run, titles
 from qt_wait import pause, wait_until
 
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
@@ -104,6 +104,56 @@ def test_new_pane_is_the_current_one_at_once(two):
     for window in list(two.windows):  # Also in the one that is not active.
         dock = window.add_pane(TAB)
         assert window.focused_pane() is dock
+
+
+@pytest.fixture
+def panes(window):
+    """To the right of "a", "b" is above the tabs "c", "d" and "e"."""
+    for name, area in ("a", TAB), ("b", RIGHT), ("c", BELOW), ("d", TAB), ("e", TAB):
+        window.add_pane(area).setWindowTitle(name)
+    pause(50)
+    return window
+
+
+def close_with_the_keyboard(dock):
+    QTest.keyClick(dock.widget(), Qt.Key.Key_W, CTRL_SHIFT)
+
+
+def end_shell(dock):
+    dock.widget().finished.emit(0)
+
+
+@pytest.mark.parametrize("close", [close_with_the_keyboard, end_shell])
+def test_after_a_pane_the_next_one_has_the_keyboard(panes, close):
+    focus(panes, pane(panes, "d"))
+    # First the tab in its place, and then the pane used before.
+    for name in "ecba":
+        close(panes.focused_pane())
+        assert wait_until(lambda: in_use(panes) == name), name
+    end_shell(pane(panes, "a"))
+    assert wait_until(lambda: not docks(panes)) and panes.focused_pane() is None
+
+
+def test_panes_that_the_library_moves_keep_the_keyboard(panes):
+    for name in "bce":
+        focus(panes, pane(panes, name))
+    end_shell(pane(panes, "b"))  # The group below takes its place.
+    assert wait_until(lambda: in_use(panes) == "e")
+    for name in "ca":  # As by dragging them.
+        beside = pane(panes, "e").dockAreaWidget()
+        panes.dock_manager.addDockWidget(BELOW, pane(panes, name), beside)
+        assert wait_until(lambda: in_use(panes) == "e"), name
+
+
+def test_shell_that_ends_in_a_window_behind(two):
+    behind = two.windows[-1]
+    two.bring_to_front(two.windows[0])
+    assert wait_until(lambda: not behind.isActiveWindow())
+    end_shell(pane(behind, 2))
+    assert wait_until(lambda: len(docks(behind)) == 1)
+    assert behind.focused_pane() is pane(behind, 1)
+    two.bring_to_front(behind)
+    assert wait_until(lambda: in_use(behind) == "second")
 
 
 def test_what_is_closed_is_kept_only_until_it_is_destroyed(two):
@@ -197,6 +247,16 @@ def test_moving_to_a_new_window_and_the_last_pane(two, start, tmp_path):
     two.quit()
     windows = start(restore=True).windows
     assert [sorted(titles(window)) for window in windows] == [["second"], ["Shell", "first"]]
+
+
+def test_pane_that_closes_while_choosing_where_to_move_it(two):
+    second = two.windows[1]
+    dock = pane(second, 2)
+    menu = second._create_move_menu(dock, second)
+    dock.closeDockWidget()
+    pause(50)
+    actions(menu)["New window"].trigger()
+    assert len(two.windows) == 2 and titles(second) == ["second"]
 
 
 ASK = "import sys, pathlib; from roomterm.single_instance import SingleInstance; " \

@@ -35,11 +35,12 @@ def reporting_folder(profile: ShellProfile) -> ShellProfile:
         if all(option.lower() in _POWERSHELL_OPTIONS for option in options):
             command = [*profile.command, "-NoExit", "-Command", _POWERSHELL]
             return replace(profile, command=command)
+    # If RoomTerm was started from one of its own shells, the variables have it already.
     elif name == "cmd":
         prompt = _variable(profile, "PROMPT") or "$P$G"
-        return replace(profile, env={**profile.env, "PROMPT": _CMD + prompt})
+        return replace(profile, env={**profile.env, "PROMPT": _CMD + prompt.removeprefix(_CMD)})
     elif name == "bash":
-        own = _variable(profile, "PROMPT_COMMAND")
+        own = (_variable(profile, "PROMPT_COMMAND") or "").removesuffix(_BASH).rstrip("\n")
         command = f"{own}\n{_BASH}" if own else _BASH
         return replace(profile, env={**profile.env, "PROMPT_COMMAND": command})
     return profile

@@ -66,16 +66,18 @@ def problem(keys: QKeySequence) -> str | None:
 
 def load() -> dict[str, QKeySequence]:
     """The keys of every command; empty for those without."""
-    saved = settings.get(SETTING, {})
+    chosen = {
+        command: QKeySequence(keys)
+        for command, keys in settings.get(SETTING, {}).items()
+        if isinstance(keys, str) and not problem(QKeySequence(keys))
+    }
     result: dict[str, QKeySequence] = {}
-    for command in commands():
-        keys = QKeySequence(command.default)
-        own = saved.get(command.id)
-        if isinstance(own, str) and not problem(QKeySequence(own)):
-            keys = QKeySequence(own)
-        # Keys with two meanings would do nothing.
-        taken = not keys.isEmpty() and keys in result.values()
-        result[command.id] = QKeySequence() if taken else keys
+    # Keys with two meanings would do nothing. Those chosen by the user go before defaults,
+    # which a later version may have added.
+    for command in sorted(commands(), key=lambda command: command.id not in chosen):
+        keys = chosen.get(command.id, QKeySequence(command.default))
+        is_taken = not keys.isEmpty() and keys in result.values()
+        result[command.id] = QKeySequence() if is_taken else keys
     return result
 
 

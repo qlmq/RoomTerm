@@ -3,6 +3,7 @@
 import ctypes
 import json
 from ctypes import wintypes
+from dataclasses import replace
 
 import pytest
 
@@ -77,6 +78,18 @@ def test_focused_pane_is_restored(window, reopen, floating):
     assert wait_until(pane(window, 1).widget().hasFocus)
 
 
+def test_layout_that_names_another_pane_as_focused(window):
+    """As when a shell ends in a window behind others: the library misses who comes next."""
+    first = window.add_pane(TAB)
+    window.add_pane(RIGHT)
+    focus(window, first)
+    window.manager.reopen([replace(window.state({}), focused="pane-2")])
+    again = window.manager.windows[-1]
+    assert wait_until(pane(again, 2).widget().hasFocus)
+    pause(150)  # Nothing else takes it.
+    assert pane(again, 2).widget().hasFocus() and again.focused_pane() is pane(again, 2)
+
+
 def test_background_tab_starts_with_usable_size(window, reopen, monkeypatch):
     for _ in range(2):
         window.add_pane(TAB)
@@ -139,9 +152,10 @@ def test_nothing_to_restore(start, path):
     assert not start().restore()
 
 
-@pytest.mark.parametrize(
-    "content", [b"", b"{", b"[]", b"\xff\xfe", b'{"version": 99}', b'{"version": 1, "panes": [{}]}', b'{"version": 2}']
-)
+@pytest.mark.parametrize("content", [
+    b"", b"{", b"[]", b"\xff\xfe", b'{"version": 99}', b'{"version": 2}',
+    b'{"version": 1, "panes": [{}]}', b'{"version": 1, "panes": [5]}',
+])  # fmt: skip
 def test_broken_file_is_set_aside(path, content):
     path.write_bytes(content)
     assert load_session(path) == []
@@ -159,6 +173,15 @@ def test_files_of_earlier_versions_are_read(path):
         assert load_session(path) == [window]
 
 
+def test_panes_of_a_later_version_are_read(path):
+    window = SavedWindow(b"geometry", b"state", [SavedPane("pane-1", "Shell", "Shell")])
+    save_session(path, [window])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["windows"][0]["panes"][0]["future"] = 1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_session(path) == [window]
+
+
 def test_logging_off_saves_before_anything_is_closed(start, path):
     """A detached window refuses to be closed by Qt, which then leaves the others open."""
     send = ctypes.windll.user32.SendMessageW
@@ -168,7 +191,6 @@ def test_logging_off_saves_before_anything_is_closed(start, path):
     window, = manager.windows
     window.add_pane(RIGHT).setFloating()
     floating, = window.dock_manager.floatingWidgets()
-    send(int(floating.winId()), WM_ENDSESSION, 0, 0)  # Qt may still be in one of before.
     assert not path.exists()
     assert send(int(floating.winId()), WM_QUERYENDSESSION, 0, 0) == 1
     assert [pane.id for pane in load_session(path)[0].panes] == ["pane-1", "pane-2"]

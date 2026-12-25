@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QImage,
     QInputMethodEvent,
+    QKeyEvent,
     QMouseEvent,
     QWheelEvent,
 )
@@ -27,6 +28,7 @@ from qt_wait import pause, wait_until
 
 LEFT = Qt.MouseButton.LeftButton
 SHIFT, ALT = Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.AltModifier
+CTRL = Qt.KeyboardModifier.ControlModifier
 NONE = Qt.KeyboardModifier.NoModifier
 BACKGROUND = "#0c0c0c"
 
@@ -260,10 +262,10 @@ def test_selecting_and_copying(view, clipboard):
     drag(view, (6, 0), (5, 1))
     assert view.selected_text() == "line\nsecond"
     assert len(colors(view, 1, 1) - colors(view, 8, 1)) > 0
-    QTest.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(view, Qt.Key.Key_C, CTRL)
     assert clipboard.text() == "line\nsecond"
     assert view.selected_text() == "" and view.typed_texts == []
-    QTest.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(view, Qt.Key.Key_C, CTRL)
     assert view.typed_texts == ["\x03"]  # Nothing is selected now.
 
     drag(view, (0, 0), (3, 2), ALT)
@@ -294,10 +296,17 @@ def test_dragging_out_of_the_window_scrolls(view):
     assert view.terminal.scrollbar()[1] == at
     assert len(view.selected_text().splitlines()) > 8
 
+    above = QPoint(cell(view, 3, 0, 0.9).x(), -30)
+    QTest.mousePress(view, LEFT, pos=cell(view, 0, 9))
+    move(view, above, LEFT, ALT)
+    assert wait_until(lambda: view.terminal.scrollbar()[1] < at - 3, 3)
+    assert set(map(len, view.selected_text().splitlines())) == {4}  # Still a block.
+    QTest.mouseRelease(view, LEFT, pos=above)
+
 
 def test_pasting(view, clipboard):
     clipboard.setText("one\r\ntwo")
-    QTest.keyClick(view, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(view, Qt.Key.Key_V, CTRL)
     QTest.keyClick(view, Qt.Key.Key_Insert, SHIFT)
     right_click(view)
     assert view.typed_texts == ["one\rtwo"] * 3
@@ -436,6 +445,12 @@ def test_scrollbar(view):
     assert middle != QColor(BACKGROUND)
     assert view.selected_text() == "" and view.typed_texts == []
 
+    QTest.mousePress(view, LEFT, pos=view._slider().center())
+    show(view, "\x1b[?1049h")  # A program starts meanwhile, which has nothing to scroll.
+    move(view, QPoint(slider.center().x(), 100), LEFT)
+    QTest.mouseRelease(view, LEFT, pos=QPoint(slider.center().x(), 100))
+    assert view._slider() is None
+
 
 def test_keys(view):
     for key, modifiers in (
@@ -445,6 +460,23 @@ def test_keys(view):
         QTest.keyClick(view, key, modifiers)
     assert view.typed_texts == ["\t", "\x1b[Z", "\x1b", "\x1b[15~", "\x1bx", "\x7f"]
     assert view.hasFocus()
+
+
+def test_control_characters_of_signs(view):
+    for key, modifiers in (
+        (Qt.Key.Key_Underscore, CTRL | SHIFT), (Qt.Key.Key_AsciiCircum, CTRL),
+        (Qt.Key.Key_At, CTRL), (Qt.Key.Key_BracketRight, CTRL),
+    ):  # fmt: skip
+        QTest.keyClick(view, key, modifiers)
+    assert view.typed_texts == ["\x1f", "\x1e", "\0", "\x1d"]
+
+
+def test_ctrl_with_letters_that_are_not_latin(view, clipboard):
+    clipboard.setText("pasted")
+    for letter, key in ("Ф", "A"), ("М", "V"):  # Of the Russian layout.
+        press = QEvent.Type.KeyPress
+        QApplication.sendEvent(view, QKeyEvent(press, ord(letter), CTRL, 0, ord(key), 0, ""))
+    assert view.typed_texts == ["\x01", "pasted"]
 
 
 def test_the_answer_to_a_key_is_drawn_at_once(view):

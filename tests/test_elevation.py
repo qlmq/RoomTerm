@@ -2,6 +2,8 @@
 
 import ctypes
 import subprocess
+from dataclasses import replace
+from secrets import token_hex
 
 import pytest
 from PySide6.QtCore import Qt
@@ -58,6 +60,21 @@ def test_request_survives_the_command_line():
     ):
         line = subprocess.list2cmdline(["x", *elevation.to_arguments(request)])
         assert elevation.from_arguments(split(line)[1:]) == request
+
+
+def test_request_that_would_be_too_long():
+    """Without the text for the input boxes, rather than losing all windows."""
+    panes = [
+        SavedPane("pane-1", "Shell", "Shell", "C:\\", "claude", token_hex(30_000)),
+        SavedPane("pane-2", "Shell", "Shell", "C:\\", "claude", None, "next step"),
+    ]
+    window = SavedWindow(b"\0\1", b"\2" * 5000, panes)
+    arguments = elevation.to_arguments(elevation.Request(windows=[window]))
+    assert len(subprocess.list2cmdline(arguments)) < 32_000
+    (found,) = elevation.from_arguments(arguments).windows
+    assert found == replace(window, panes=[
+        replace(pane, draft=None, suggestion=None) for pane in panes
+    ])  # fmt: skip
 
 
 def split(line):

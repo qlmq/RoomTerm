@@ -148,7 +148,6 @@ def test_a_window_is_activated_without_a_pane_used_last(start, taskbar):
     state = replace(manager.windows[0].state({}), focused=None, name="one", desktop=THERE)
     taskbar.activated.clear()
     manager.reopen([state])
-    manager.windows[-1]._last_focused = ""
     pause(50)
     assert taskbar.activated == ["one"]
 

@@ -59,7 +59,7 @@ class TitleBar(QWidget):
     def refresh_icons(self, colors: theme.Colors) -> None:
         """Show the bar's own icons in these colors."""
         self._colors = colors  # For the icon that changes later.
-        self._logo.setIcon(theme.logo(colors))
+        self._logo.setIcon(theme.icon("app", colors))
         self._shield.setPixmap(theme.icon("shield", colors).pixmap(16))
         self._minimize.setIcon(theme.icon("minimize", colors))
         self._close.setIcon(theme.icon("close", colors))
@@ -187,7 +187,8 @@ class Toolbar(QWidget):
             elif action := item.defaultAction():
                 menu.addAction(action)
             else:
-                menu.addAction(item.icon(), item.toolTip().splitlines()[0], item.click)
+                name = item.toolTip().splitlines()[0].replace("&", "&&")
+                menu.addAction(item.icon(), name, item.click)
 
 
 def command_button(action: QAction, menu_requested) -> QToolButton:

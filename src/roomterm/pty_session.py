@@ -18,6 +18,7 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
+from roomterm import environment
 from roomterm.conpty import ConPty
 from roomterm.i18n import tr
 from roomterm.profiles import ShellProfile
@@ -76,7 +77,7 @@ class PtySession(QObject):
         pty.start(
             subprocess.list2cmdline([path, *args]),
             self._profile.working_directory,
-            {**os.environ, **self._profile.env} if self._profile.env else None,
+            environment.for_programs(self._profile.env),
         )
         self._pty = pty
         reader = threading.Thread(target=self._read_loop, args=(pty,), daemon=True)

@@ -125,7 +125,8 @@ def test_actions_of_the_clicks_can_be_chosen(window, monkeypatch):
     assert len(docks(window)) == 3
 
     choose(
-        window, tab_double="close", tab_middle="detach", bar_double="reopen", bar_middle="detach_all"
+        window, tab_double="close", tab_middle="detach",
+        bar_double="reopen", bar_middle="detach_all",
     )  # fmt: skip
     third = newest(window)
     click_tab(third, double=True)

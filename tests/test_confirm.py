@@ -118,7 +118,9 @@ def test_panes_closed_together_are_confirmed_together(manager, busy, questions):
 
     for name in ("c", "d"):  # A detached window with two tabs.
         pane(window, name).setFloating()
-    window.dock_manager.addDockWidgetTabToArea(pane(window, "d"), pane(window, "c").dockAreaWidget())
+    window.dock_manager.addDockWidgetTabToArea(
+        pane(window, "d"), pane(window, "c").dockAreaWidget()
+    )
     pause(50)
     detached = pane(window, "c").dockAreaWidget().window()
     assert detached is pane(window, "d").dockAreaWidget().window() and detached is not window
@@ -184,7 +186,8 @@ def test_always_confirming(restart, manager, busy, questions):
     (page.confirm_restart if restart else page.confirm_quit).setChecked(True)
     dialog.accept()
     page = SettingsDialog(window, manager.profiles).pages[0]
-    assert (page.confirm_restart.isChecked(), page.confirm_quit.isChecked()) == (restart, not restart)
+    chosen = page.confirm_restart.isChecked(), page.confirm_quit.isChecked()
+    assert chosen == (restart, not restart)
 
     other = open_window(manager, "b")
     manager.quit(restart)
@@ -231,6 +234,7 @@ def test_shutting_down_windows_is_not_held_up(manager, busy, questions):
     send(int(window.winId()), WM_QUERYENDSESSION, 0, 0)
     window.close()
     assert manager.windows == [] and len(questions) == 1
+    send(int(window.winId()), WM_ENDSESSION, 0, 0)  # For Qt, which would go on expecting it.
 
 
 def test_minimized_window_comes_back_as_it_was(manager, busy, questions):

@@ -10,9 +10,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -24,6 +22,7 @@ from roomterm import session_library as library
 from roomterm import theme
 from roomterm.i18n import tr
 from roomterm.main_window import MainWindow
+from roomterm.messages import ask_text, confirm, report
 from roomterm.native_frame import set_caption_color
 from roomterm.session_library import KeptSession
 from roomterm.session_store import SavedWindow, describe
@@ -128,7 +127,7 @@ class SessionDialog(QDialog):
         named = (s for s in self._manager.library.sessions() if s.kind == library.NAMED)
         same = next((session for session in named if session.name == name), None)
         message = tr("Replace the session \"{name}\" with the windows open now?")
-        if same and not self._confirm(message.format(name=name)):
+        if same and not confirm(self, message.format(name=name)):
             return
         session = self._try(lambda: self._manager.save_all(name, same))
         self._fill(select=session)
@@ -139,31 +138,19 @@ class SessionDialog(QDialog):
             return
         if entry.kind == library.NAMED:
             message = tr("Delete the session \"{name}\"?").format(name=entry.name)
-            if not self._confirm(message):
+            if not confirm(self, message):
                 return
         self._try(lambda: self._manager.delete_session(entry.id))
         self._fill()
 
-    def _ask_name(self, name: str) -> str:
-        """Empty if canceled."""
-        name, accepted = QInputDialog.getText(
-            self, "RoomTerm", tr("Name of the session:"), text=name
-        )
-        return name.strip() if accepted else ""
-
-    def _confirm(self, question: str) -> bool:
-        buttons = QMessageBox.StandardButton
-        answer = QMessageBox.question(
-            self, "RoomTerm", question, buttons.Yes | buttons.No, buttons.No
-        )
-        return answer == buttons.Yes
+    def _ask_name(self, name: str) -> str | None:
+        return ask_text(self, tr("Name of the session:"), name)
 
     def _try[T](self, change: Callable[[], T]) -> T | None:
         try:
             return change()
         except OSError as error:
-            message = tr("The session could not be changed:\n{error}").format(error=error)
-            QMessageBox.warning(self, "RoomTerm", message)
+            report(self, tr("The session could not be changed:\n{error}"), error)
             return None
 
     def _kept(self, entry: MainWindow | KeptSession) -> KeptSession | None:
