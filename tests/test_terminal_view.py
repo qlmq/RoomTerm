@@ -1,10 +1,16 @@
 """The terminal screen without a shell: what it draws, and what it does with input."""
 
+import os
+import time
+
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
+    QDragEnterEvent,
+    QDropEvent,
+    QImage,
     QInputMethodEvent,
     QMouseEvent,
     QWheelEvent,
@@ -12,6 +18,7 @@ from PySide6.QtGui import (
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from roomterm import paths
 from roomterm.appearance import Appearance
 from roomterm.terminal_font import Face
 from roomterm.terminal_view import TerminalView, _contrast, _pasted_text, _readable
@@ -137,6 +144,28 @@ def test_the_size_of_the_font_is_not_rounded():
     assert Face(["MS Gothic"], 15, False, False).cell()[:2] == (8, 15)
     width = Face(["MS Gothic"], 44 / 3, False, False).shape("日").width
     assert width == pytest.approx(44 / 3, abs=0.1)
+
+
+@pytest.mark.parametrize("font", ["Cascadia Mono", "MS Gothic"])
+def test_symbols_fit_into_their_cells(view, font):
+    view.set_appearance(Appearance(cursor_blink=False, font_family=font))
+    symbols = "●⏺⏸ℹ⚠☐☒✻✔★⎿⬆⌘"
+    view.feed("\x1b[?25l" + "\r\n".join(f" {symbol}" for symbol in symbols))
+    view._draw_all()
+    assert not has_colored_edges(view)  # As emoji they would be.
+    image, width, height = view._image, view._cell_width, view._cell_height
+    for row, symbol in enumerate(symbols):
+        drawn = [
+            x for x in range(4 * width) for y in range(row * height, (row + 1) * height)
+            if image.pixelColor(x, y).lightness() > 80  # Not the faint edges of a line.
+        ]  # fmt: skip
+        assert drawn and width - 1 <= min(drawn) and max(drawn) <= 2 * width, symbol
+    # Nothing else is changed: real emoji, and what fits already.
+    view.feed("\x1b[H\x1b[2J🚀")
+    view._draw_all()
+    assert has_colored_edges(view)
+    face, width = view._faces[0], view._cell_width
+    assert face.shape("é", width).width == face.shape("é").width
 
 
 def test_scrolled_text_looks_as_if_drawn_anew(view):
@@ -293,6 +322,68 @@ def test_copied_files_are_pasted_as_paths(urls, text):
     assert _pasted_text(data) == text
     data.setText("the text")
     assert _pasted_text(data) == "the text"
+
+
+def an_image():
+    image = QImage(3, 2, QImage.Format.Format_RGB32)
+    image.fill(QColor("#ff0000"))
+    data = QMimeData()
+    data.setImageData(image)
+    return data
+
+
+def test_image_without_a_file_is_saved_and_pasted_as_its_path():
+    data, folder = an_image(), paths.PASTED_IMAGES_DIR
+    first = _pasted_text(data).strip('"')
+    image = QImage(first)
+    assert (image.width(), image.height(), image.pixelColor(0, 0).name()) == (3, 2, "#ff0000")
+    others = [folder / "notes.txt", folder / "in use.png"]
+    for path in others:
+        path.touch()
+    for path in (first, *others):
+        os.utime(path, (time.time() - 8 * 24 * 60 * 60,) * 2)
+    with others[1].open():  # Windows does not delete it then.
+        second = _pasted_text(data).strip('"')
+    assert sorted(map(str, folder.iterdir())) == sorted([second, *map(str, others)])
+    # With text, as of cells of a spreadsheet, that is what counts.
+    data.setText("the text")
+    assert _pasted_text(data) == "the text"
+
+
+def test_image_that_cannot_be_saved(monkeypatch, tmp_path):
+    (tmp_path / "file").touch()
+    monkeypatch.setattr(paths, "PASTED_IMAGES_DIR", tmp_path / "file")
+    assert _pasted_text(an_image()) == ""
+
+
+def drop(view, data):
+    """Whether it is taken, and what is done with it."""
+    point, any_action = QPoint(50, 50), Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+    enter = QDragEnterEvent(QPointF(point), any_action, data, LEFT, NONE)
+    enter.ignore()
+    QApplication.sendEvent(view, enter)
+    if not enter.isAccepted():
+        return None
+    event = QDropEvent(QPointF(point), any_action, data, LEFT, NONE)
+    QApplication.sendEvent(view, event)
+    return event.dropAction()
+
+
+def test_dropping_files_and_text(view):
+    files, text, other = QMimeData(), QMimeData(), QMimeData()
+    files.setUrls([QUrl("file:///C:/a%20b/c.png"), QUrl("file:///C:/x.txt")])
+    text.setText("one\ntwo")
+    other.setData("application/x-other", b"x")
+    view.clearFocus()
+    assert drop(view, files) == Qt.DropAction.CopyAction and view.hasFocus()
+    show(view, "\x1b[?2004h")
+    assert drop(view, text) == Qt.DropAction.CopyAction
+    assert view.typed_texts == ['"C:\\a b\\c.png" C:\\x.txt', "\x1b[200~one\ntwo\x1b[201~"]
+    assert drop(view, an_image()) and "pasted-images" in view.typed_texts[2]
+    assert drop(view, other) is None and len(view.typed_texts) == 3
+    preview = TerminalPreview(Appearance(), "")
+    assert view.acceptDrops() and not preview.acceptDrops()
+    preview.deleteLater()
 
 
 def test_scrolling_with_the_wheel_and_back_by_typing(view):

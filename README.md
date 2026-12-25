@@ -53,7 +53,9 @@ All keys except those for copying and pasting can be changed on the "Shortcuts" 
 
 Double-click to select a word, triple-click for a line, and hold Alt while dragging for a rectangle. In programs that use the mouse themselves, such as Vim, hold Shift to select text.
 
-Copied files, including new screenshots of the Snipping Tool, are pasted as their paths.
+Copied files, including new screenshots of the Snipping Tool, are pasted as their paths. Files dropped on a terminal are too, except in administrator windows, where Windows does not allow it.
+
+An image that is not a file, such as one copied in a browser, is saved in `data/pasted-images/` and pasted as the path of that file. RoomTerm deletes these images after a week.
 
 ### Tabs and windows
 
@@ -145,7 +147,7 @@ RoomTerm is not made for any one program, but it has some extras for [Claude Cod
 - What was in its input box can come back too: turn on "Bring back the input after a restart" on the "General" page of the settings. A text you had not sent yet is put into the box again, but not sent. If the box was empty, the suggestion shown there comes back, which Tab or → accepts. Text that does not fit in the box, or with pasted images or shortened pastes, is not kept.
 - While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit.
 - Shift+Enter starts a new line. You can change that in the [key bindings of Claude Code](https://code.claude.com/docs/en/keybindings). Other programs that ask for it can tell Shift+Enter and Ctrl+Enter from Enter too.
-- Image files and new screenshots of the Snipping Tool become `[Image #1]` when you paste them.
+- Images, whether copied themselves or as files, and new screenshots become `[Image #1]` when you paste them. Image files can also be dropped on the terminal.
 
 To know about the conversations and what Claude Code is doing, RoomTerm reads the session information in `~/.claude`, but does not change it or send it anywhere. With the setting above, the text in the input box is saved in `data/` with the layout.
 
@@ -167,7 +169,7 @@ To add a color scheme, add it to `src/roomterm/color_schemes.json` in the same f
 
 ## Saving and restoring
 
-The position and names of the open windows and the layout, tab names, shells and current folders of their panes are saved to `data/session.json` and restored at the next start. They are saved on exit, and every 30 seconds if anything changed. Windows you closed earlier are not restored, except those closed within 3 seconds before the last one.
+The position, virtual desktop and names of the open windows and the layout, tab names, shells and current folders of their panes are saved to `data/session.json` and restored at the next start. They are saved on exit, and every 30 seconds if anything changed. Windows you closed earlier are not restored, except those closed within 3 seconds before the last one. A window whose virtual desktop no longer exists opens on the current one.
 
 The shells are started anew, so running programs and the contents of the screen do not come back.
 
@@ -209,6 +211,7 @@ The main files in `src/roomterm/`:
 - `terminal_widget.py`: a terminal pane, which connects the screen to a shell. The one for the next pane is prepared in the background; its shell starts only when the pane is opened
 - `terminal_view.py`, `terminal_font.py`, `terminal_glyphs.py`: draws the screen, and handles keys and the mouse
 - `ghostty_vt.py`: calls `libghostty-vt`, which interprets the output of the shells
+- `pasted_images.py`: saves pasted images that are not files
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
 - `single_instance.py`, `open_request.py`: has a second start open a window or a folder in the RoomTerm already running
@@ -221,6 +224,7 @@ The main files in `src/roomterm/`:
 - `scheme_list.py`: the list of the color schemes, in the settings and for a single window
 - `i18n.py`, `translations/`: translations
 - `session_store.py`: saves and loads the layout
+- `virtual_desktops.py`: finds out the virtual desktop of a window, and shows it there again
 - `session_library.py`, `session_dialog.py`: named and automatic sessions, and the session manager
 - `shell_integration.py`: has the shells tell their current folder
 - `claude_sessions.py`: finds the Claude Code sessions running in the panes, to show what they are doing and to resume them at the next start

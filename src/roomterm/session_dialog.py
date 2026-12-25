@@ -177,7 +177,7 @@ class SessionDialog(QDialog):
         manager = self._manager
         busy = manager.panes_with_busy_claude()
         opened = self._section(tr("Open windows"))
-        for window, state in reversed(list(zip(manager.windows, manager.states()))):
+        for window, state in reversed(list(zip(list(manager.windows), manager.states()))):
             working = {dock.objectName() for owner, dock in busy if owner is window}
             details = tr("Claude Code is working") if working else ""
             # Named as in the taskbar.

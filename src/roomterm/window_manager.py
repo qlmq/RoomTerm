@@ -12,7 +12,7 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar
+from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar, virtual_desktops
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions, shells_with_claude
 from roomterm.i18n import tr
@@ -149,10 +149,14 @@ class WindowManager(QObject):
         window.close()
 
     @staticmethod
-    def bring_to_front(window: MainWindow) -> None:
+    def _raise(window: MainWindow) -> None:
         if window.isMinimized():  # It may have been maximized before.
             window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
         window.raise_()
+
+    @classmethod
+    def bring_to_front(cls, window: MainWindow) -> None:
+        cls._raise(window)
         window.activateWindow()
 
     def restore(self) -> bool:
@@ -161,18 +165,28 @@ class WindowManager(QObject):
         return bool(self.windows)
 
     def reopen(self, states: list[SavedWindow]) -> None:
-        for state in states:
-            if state.panes:
-                self._reopen(state)
+        """Show the windows where they were, the one used last in front."""
+        self._present([self._reopen(state) for state in states if state.panes])
 
     def _reopen(self, state: SavedWindow) -> MainWindow:
         window = self.create_window()
-        window.restore(state)
         session = self.library.get(state.session) if state.session else None
         if session and state.slot < len(session.windows):
             window.set_session(session.id, state.slot, session.name)
-        window.show()
+        with virtual_desktops.showing_on(int(window.winId()), state.desktop):
+            window.restore(state)
+            window.show()
         return window
+
+    def _present(self, windows: list[MainWindow]) -> None:
+        """Bring the windows to the front, the last one above the others."""
+        # Activating a window switches to its virtual desktop. That is right only if all
+        # are elsewhere, and then to the one used last.
+        in_view = [window for window in windows if window.is_in_view] or windows[-1:]
+        for window in windows:
+            if window in in_view:
+                self._raise(window)
+            window.focus_restored(is_activated=window in in_view)
 
     def show_sessions(self, window: MainWindow) -> None:
         from roomterm.session_dialog import SessionDialog
@@ -187,6 +201,7 @@ class WindowManager(QObject):
         is_named = session.kind == NAMED
         opened = {w.slot: w for w in self.windows if is_named and w.session == session.id}
         running = self.running_conversations()
+        windows = []
         for slot, state in enumerate(session.windows):
             window = opened.get(slot)
             if window is None:
@@ -196,7 +211,8 @@ class WindowManager(QObject):
                 ]
                 link = session.id if is_named else None
                 window = self._reopen(replace(state, panes=panes, session=link, slot=slot))
-            self.bring_to_front(window)
+            windows.append(window)
+        self._present(windows)
 
     def running_conversations(self) -> set[str]:
         """The commands that must not be typed again: each would run a conversation
@@ -395,7 +411,7 @@ class WindowManager(QObject):
 
     def states(self) -> list[SavedWindow]:
         """The current state of all windows, in the order of `windows`."""
-        return self._states(self.windows)
+        return self._states(list(self.windows))  # Asking Windows may activate another.
 
     @staticmethod
     def _states(windows: list[MainWindow]) -> list[SavedWindow]:

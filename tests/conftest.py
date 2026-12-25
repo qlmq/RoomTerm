@@ -47,6 +47,7 @@ def settings_file(tmp_path, monkeypatch):
     path = tmp_path / "data" / "settings.json"
     monkeypatch.setattr(paths, "SETTINGS_FILE", path)
     monkeypatch.setattr(paths, "USER_PROFILES_FILE", path.with_name("profiles.json"))
+    monkeypatch.setattr(paths, "PASTED_IMAGES_DIR", path.with_name("pasted-images"))
     return path
 
 

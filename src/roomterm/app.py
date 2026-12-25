@@ -49,7 +49,7 @@ def main() -> int:
     import PySide6QtAds as ads
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from roomterm import i18n, theme
+    from roomterm import i18n, pasted_images, theme
     from roomterm.appearance import load_appearance
     from roomterm.i18n import tr
     from roomterm.profiles import load_profiles
@@ -89,6 +89,7 @@ def main() -> int:
             window.add_pane(ads.CenterDockWidgetArea)
             window.add_pane(ads.RightDockWidgetArea)
             window.show()
+    pasted_images.remove_old()
     if instance:
         manager.last_window_closed.connect(instance.release)
         instance.listen(manager.open_request)

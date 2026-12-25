@@ -30,7 +30,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 
 from roomterm import ghostty_vt as vt
-from roomterm import terminal_glyphs
+from roomterm import pasted_images, terminal_glyphs
 from roomterm.appearance import COLOR_SCHEMES, Appearance
 from roomterm.terminal_font import Face
 
@@ -91,6 +91,7 @@ class TerminalView(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.IBeamCursor)
         self.setMouseTracking(True)
+        self.setAcceptDrops(not is_preview)
 
         self.terminal = vt.Terminal(80, 24, self.typed.emit, self.folder_told.emit)
         self._image: QImage | None = None  # The text, in the pixels of the screen.
@@ -315,7 +316,7 @@ class TerminalView(QWidget):
                 exact = _color(run.fg)
                 terminal_glyphs.draw(painter, code, left, top, width, height, exact)
                 continue
-            shape = face.shape(text)
+            shape = face.shape(text, width if cells == 1 else 0)
             # Whole pixels, for sharp lines.
             start = QPointF(left + round((cells * width - shape.width) / 2), baseline)
             self._draw_glyphs(painter, start, color, *shape.runs)
@@ -551,8 +552,23 @@ class TerminalView(QWidget):
             self._draw_soon()
 
     def paste(self) -> None:
-        if text := _pasted_text(QGuiApplication.clipboard().mimeData()):
+        self._insert(QGuiApplication.clipboard().mimeData())
+
+    def _insert(self, data: QMimeData) -> None:
+        if text := _pasted_text(data):
             self._type(self.terminal.encode_paste(text))
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasText() or event.mimeData().hasImage():  # Files are text too.
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+
+    def dropEvent(self, event) -> None:
+        event.setDropAction(Qt.DropAction.CopyAction)  # Never moves the files.
+        event.accept()
+        self.window().activateWindow()
+        self.setFocus()
+        self._insert(event.mimeData())
 
     def contextMenuEvent(self, event) -> None:
         if event.reason() == event.Reason.Keyboard:
@@ -722,10 +738,15 @@ class TerminalView(QWidget):
 
 def _pasted_text(data: QMimeData) -> str:
     """The text, or the paths of copied files. Qt would make URLs of those, but Claude
-    Code recognizes an image, such as a new screenshot, by its path."""
-    if data.hasFormat("text/plain") or not data.hasUrls():
+    Code recognizes an image, such as a new screenshot, by its path. One without a file is
+    saved for that."""
+    if data.hasImage() and not data.hasText():
+        saved = pasted_images.save(QImage(data.imageData()))
+        paths = [str(saved)] if saved else []
+    elif data.hasFormat("text/plain") or not data.hasUrls():
         return data.text()
-    paths = [QDir.toNativeSeparators(url.toLocalFile()) for url in data.urls()]
+    else:
+        paths = [QDir.toNativeSeparators(url.toLocalFile()) for url in data.urls()]
     if not all(paths):
         return data.text()
     # Quoted if a shell could take it for more than one word.

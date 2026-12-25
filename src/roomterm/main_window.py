@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import getCppPointer
 
-from roomterm import elevation, settings, theme, toolbar
+from roomterm import elevation, settings, theme, toolbar, virtual_desktops
 from roomterm.appearance import COLOR_SCHEMES, Appearance, is_dark
 from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
@@ -65,6 +65,8 @@ class MainWindow(CustomTitleBarWindow):
         self._closing = False
         self.is_handed_over = False  # To a window of the administrator.
         self._last_focused = ""
+        self._is_restoring = False
+        self._desktop = ""
         self._closing_panes: list[ads.CDockWidget] = []  # Asked to close.
         self._closed_panes: list[SavedPane] = []  # The one closed last comes last.
         self.session: str | None = None  # The named session it belongs to.
@@ -966,8 +968,10 @@ class MainWindow(CustomTitleBarWindow):
         return self.name or self._session_name
 
     def restore(self, saved: SavedWindow) -> None:
-        """Reopen the saved panes, each with a new shell."""
+        """Reopen the saved panes, each with a new shell. To be shown right away: Qt forgets
+        the size when a message of Windows comes first. `focus_restored` is to follow."""
         self.name = saved.name
+        self._desktop = saved.desktop
         self._update_title()
         if saved.color_scheme in COLOR_SCHEMES:
             self.color_scheme = saved.color_scheme
@@ -995,8 +999,35 @@ class MainWindow(CustomTitleBarWindow):
                 dock.toggleView(True)
         if focused := self.dock_manager.findDockWidget(saved.focused or ""):
             self._last_focused = focused.objectName()
-            # Once the windows are shown, since the pane may be in a floating one.
-            QTimer.singleShot(0, focused, lambda: self._activate_pane(focused))
+            self._is_restoring = True  # Showing the window may focus another pane.
+
+    def focus_restored(self, is_activated: bool) -> None:
+        """Give the keyboard to the pane used last, for when the user comes to the window if
+        that is not to be activated."""
+
+        def focus() -> None:
+            self._is_restoring = False
+            focused = self.focused_pane()
+            if focused and is_activated:
+                self._activate_pane(focused)
+            elif focused:
+                focused.widget().focus_terminal()
+            elif is_activated:
+                self.activateWindow()
+
+        # Once the windows are shown, since the pane may be in a floating one.
+        QTimer.singleShot(0, self, focus)
+
+    @property
+    def desktop(self) -> str:
+        """The virtual desktop, the last one known: minimized windows, for example, may
+        not have one."""
+        self._desktop = virtual_desktops.desktop_of(int(self.winId())) or self._desktop
+        return self._desktop
+
+    @property
+    def is_in_view(self) -> bool:
+        return virtual_desktops.is_in_view(int(self.winId()))
 
     @staticmethod
     def _activate_pane(dock: ads.CDockWidget) -> None:
@@ -1018,6 +1049,7 @@ class MainWindow(CustomTitleBarWindow):
             has_list=self.has_list,
             list_width=self._list_width,
             list_height=self._list_height,
+            desktop=self.desktop,
         )
 
     @staticmethod
@@ -1074,7 +1106,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def _on_focus_changed(self, _old, new) -> None:
         # The library tells every window of the focused pane, wherever that is.
-        if new and new in self._docks():
+        if new and not self._is_restoring and new in self._docks():
             self._last_focused = new.objectName()
             if isinstance(terminal := new.widget(), TerminalWidget):
                 terminal.focus_terminal()

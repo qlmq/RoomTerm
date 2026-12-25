@@ -12,6 +12,8 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QFont, QGlyphRun, QRawFont, QTextLayout, QTextOption
 
 _ASCII = "".join(map(chr, range(32, 127)))
+# Windows has many symbols, such as that for a pause, in this font and as colored emoji.
+_SYMBOL_FONT = "Segoe UI Symbol"
 
 
 class Shape(NamedTuple):
@@ -34,9 +36,11 @@ class Face:
         self._font.setBold(is_bold)
         self._font.setItalic(is_italic)
         self._font.setStyleHint(QFont.StyleHint.Monospace)
+        self._symbol_font = QFont(self._font)
+        self._symbol_font.setFamilies([*families, _SYMBOL_FONT])
         self._raw = _resized(QRawFont.fromFont(self._font), pixel_size)
         self._glyphs = dict(zip(_ASCII, self._raw.glyphIndexesForString(_ASCII)))
-        self._shapes: dict[str, Shape] = {}
+        self._shapes: dict[tuple[str, int], Shape] = {}
         self._places: list[QPointF] = []  # Of the cells in a row.
 
     def cell(self) -> tuple[int, int, int]:
@@ -63,12 +67,16 @@ class Face:
         run.setPositions(self._places[: len(text)])
         return run
 
-    def shape(self, text: str) -> Shape:
-        """Any text, with other fonts for what this one lacks."""
-        if shape := self._shapes.get(text):
+    def shape(self, text: str, cell_width: int = 0) -> Shape:
+        """Any text, with other fonts for what this one lacks. With a `cell_width`, it is
+        a single character for one cell: not an emoji, which takes two, and made smaller
+        if it would not fit."""
+        key = text, cell_width
+        if shape := self._shapes.get(key):
             return shape
+        font = self._symbol_font if cell_width else self._font
         # Fonts often lack accents and the like as characters of their own.
-        layout = QTextLayout(unicodedata.normalize("NFC", text), self._font)
+        layout = QTextLayout(unicodedata.normalize("NFC", text), font)
         exact = QTextOption()
         exact.setUseDesignMetrics(True)  # Widths that are not rounded either.
         layout.setTextOption(exact)
@@ -78,13 +86,38 @@ class Face:
         scale = self.pixel_size / self._font.pixelSize()
         baseline = line.y() + line.ascent()
         runs = layout.glyphRuns()
+        width, left, rise = line.naturalTextWidth() * scale, 0.0, 0.0
+        is_too_wide = cell_width and width > cell_width
+        if is_too_wide:
+            # Other fonts leave much room beside a symbol: only its ink has to fit.
+            # One pixel less, since glyphs are drawn at whole pixels only.
+            left, right = _ink(runs) or (0, line.naturalTextWidth())
+            scale *= min(1, max(1, cell_width - 1) / ((right - left) * scale))
+            width = (right - left) * scale
+            # Around the middle of the letters, so that it does not sink to the baseline.
+            fit = scale * self._font.pixelSize() / self.pixel_size
+            rise = self._raw.capHeight() / 2 * (1 - fit)
         for run in runs:
-            run.setPositions(
-                [QPointF(at.x(), at.y() - baseline) * scale for at in run.positions()]
-            )
-            run.setRawFont(_resized(run.rawFont(), self.pixel_size))
-        shape = self._shapes[text] = Shape(tuple(runs), line.naturalTextWidth() * scale)
+            places = [(at - QPointF(left, baseline)) * scale for at in run.positions()]
+            if is_too_wide:  # Qt would round down, and so draw it too far to the left.
+                places = [QPointF(round(at.x()), at.y() - rise) for at in places]
+            run.setPositions(places)
+            run.setRawFont(_resized(run.rawFont(), self._font.pixelSize() * scale))
+        shape = self._shapes[key] = Shape(tuple(runs), width)
         return shape
+
+
+def _ink(runs: list[QGlyphRun]) -> tuple[float, float] | None:
+    """Where what is drawn starts and ends, if that is known."""
+    boxes = [
+        run.rawFont().pathForGlyph(glyph).boundingRect().translated(at)
+        for run in runs
+        for glyph, at in zip(run.glyphIndexes(), run.positions())
+    ]
+    boxes = [box for box in boxes if box.width() > 0]
+    if not boxes:
+        return None
+    return min(box.left() for box in boxes), max(box.right() for box in boxes)
 
 
 def _resized(font: QRawFont, pixel_size: float) -> QRawFont:
