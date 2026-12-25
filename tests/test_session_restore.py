@@ -1,9 +1,12 @@
 """Saves and restores real windows with real shells."""
 
+import ctypes
 import json
+from ctypes import wintypes
 
 import pytest
 
+from roomterm.main_window import WM_ENDSESSION, WM_QUERYENDSESSION
 from roomterm.profiles import ProfileSet
 from roomterm.pty_session import PtySession
 from roomterm.session_store import SavedPane, SavedWindow, load_session, save_session
@@ -142,3 +145,20 @@ def test_files_of_earlier_versions_are_read(path):
     for content in ({"version": 1, **data}, {"version": 2, "windows": [data]}):
         path.write_text(json.dumps(content), encoding="utf-8")
         assert load_session(path) == [window]
+
+
+def test_logging_off_saves_before_anything_is_closed(start, path):
+    """A detached window refuses to be closed by Qt, which then leaves the others open."""
+    send = ctypes.windll.user32.SendMessageW
+    send.argtypes = wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+    manager = start()
+    manager.open_window()
+    window, = manager.windows
+    window.add_pane(RIGHT).setFloating()
+    floating, = window.dock_manager.floatingWidgets()
+    send(int(floating.winId()), WM_ENDSESSION, 0, 0)  # Qt may still be in one of before.
+    assert not path.exists()
+    assert send(int(floating.winId()), WM_QUERYENDSESSION, 0, 0) == 1
+    assert [pane.id for pane in load_session(path)[0].panes] == ["pane-1", "pane-2"]
+    send(int(floating.winId()), WM_ENDSESSION, 0, 0)  # Another program objected.
+    assert len(docks(window)) == 2

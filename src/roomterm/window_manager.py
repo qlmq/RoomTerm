@@ -70,6 +70,8 @@ class WindowManager(QObject):
         self._autosave_timer = QTimer(self, interval=AUTOSAVE_MS)
         self._autosave_timer.timeout.connect(self.autosave)
         self._autosave_timer.start()
+        # When the user logs off. Qt then closes the windows, but gives up at a detached one.
+        QApplication.instance().commitDataRequest.connect(self.autosave)
         self._claude_timer = QTimer(self, interval=CLAUDE_MS)
         self._claude_timer.timeout.connect(self.mark_claude)
         self._claude_timer.start()
