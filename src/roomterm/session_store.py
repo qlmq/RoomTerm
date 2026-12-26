@@ -27,6 +27,7 @@ class SavedPane:
     # suggested there.
     draft: str | None = None
     suggestion: str | None = None
+    tab_position: str = ""  # Empty for that from the settings.
 
 
 @dataclass(frozen=True)

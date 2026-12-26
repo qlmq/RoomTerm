@@ -1,11 +1,12 @@
 """Dragging the rows of the tab list, and the list itself. Run by test_dragging.py: the docking
 library asks for the cursor, which is not that of the user only on Qt's offscreen platform."""
 
+import PySide6QtAds as ads
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from roomterm import settings
 from common import docks, group, pane
@@ -80,6 +81,37 @@ def test_dragging_from_the_list_to_the_panes(window, position):
     drag_in_list(window, "a", "b", 0)  # And back.
     expect(window, [["a+*", "b", "c"], ["d+"]])
     assert not first.isInFloatingContainer() and not window.dock_manager.floatingWidgets()
+
+
+def test_dragged_panes_keep_the_position_of_the_tabs(window):
+    first, last = pane(window, "a"), pane(window, "d")
+    window.set_tab_position(last, "bottom")
+
+    def is_below(dock):
+        area = dock.dockAreaWidget()
+        return area.titleBar().geometry().center().y() > area.height() / 2
+
+    drag(window, "a", center(last.widget()))
+    assert group(first) == [first, last] and is_below(first)
+    # To the left of c, into a place of its own: the library shows where to drop it.
+    other = pane(window, "c")
+    middle = center(other.widget())
+    start_drag(window, "a", middle)
+    marks = [
+        center(mark)
+        for mark in window.findChildren(QLabel)
+        if mark.property("dockWidgetArea") == ads.LeftDockWidgetArea.value and mark.isVisible()
+    ]
+    to = min(marks, key=lambda mark: (mark - middle).manhattanLength())
+    view = window.tab_list.viewport()
+    mouse(view, QEvent.Type.MouseMove, to)
+    mouse(view, QEvent.Type.MouseButtonRelease, to)
+    pause(80)
+    assert group(first) == [first] and not first.isInFloatingContainer()
+    assert center(first.widget()).x() < center(other.widget()).x()
+    assert is_below(first) and is_below(last) and not is_below(other)
+    drag_in_list(window, "a", "c", 1)
+    assert group(first) == [pane(window, "b"), other, first] and not is_below(first)
 
 
 def test_drag_ends_with_esc_or_the_pane(window):

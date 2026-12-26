@@ -19,6 +19,7 @@ from typing import Any
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QRawFont
 
 from roomterm import settings
+from roomterm.i18n import tr
 
 FONT_FAMILY = "font_family"
 FONT_SIZE = "font_size"  # In points.
@@ -60,7 +61,7 @@ class TabStyle:
     font_size: int = 9
     height: int = 32  # Tabs get higher if the font needs it.
     close_button: str = "always"
-    position: str = "top"  # Of the terminal.
+    position: str = "top"  # Of the terminal. Panes can have another one.
     has_list: bool = False  # Of all panes, at the side of the window.
 
     def to_settings(self) -> dict[str, Any]:
@@ -103,6 +104,11 @@ class Appearance:
     def font_families(self) -> list[str]:
         """The chosen font, and those for the characters it lacks."""
         return list(dict.fromkeys((self.font_family, *_FALLBACK_FONTS)))
+
+
+def tab_positions() -> dict[str, str]:
+    """What `TAB_POSITIONS` are called."""
+    return {"top": tr("Top"), "bottom": tr("Bottom"), "none": tr("Hidden")}
 
 
 def load_appearance() -> Appearance:

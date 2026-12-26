@@ -125,7 +125,14 @@ def dock_style(tabs: TabStyle, c: Colors) -> str:
     """For the docking area, in the font last applied."""
     fonts = ", ".join(_quoted(name) for name in _with_fallback(tabs.font_family, *_fonts))
     height = tabs.height - 2  # Without the border.
-    edge = "bottom" if tabs.position == "bottom" else "top"  # Away from the terminal.
+    # That away from the terminal, which can be another one in each group of tabs.
+    edges = "".join(f"""
+ads--CDockWidgetTab[edge="{edge}"] {{
+    border-{edge}: 2px solid transparent;
+    border-{edge}-left-radius: 6px; border-{edge}-right-radius: 6px;
+}}
+ads--CDockWidgetTab[edge="{edge}"][focused="true"] {{ border-{edge}-color: {c.accent}; }}
+""" for edge in ("top", "bottom"))
     return f"""
 ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
 ads--CDockAreaTabBar, #tabsContainerWidget {{ background: {c.chrome}; border: none; }}
@@ -138,13 +145,11 @@ ads--CDockAreaTitleBar {{ padding: 0; }}
 ads--CDockWidget {{ background: {c.terminal}; border: none; }}
 
 ads--CDockWidgetTab {{
-    background: transparent; border: none; border-{edge}: 2px solid transparent;
-    border-{edge}-left-radius: 6px; border-{edge}-right-radius: 6px;
-    min-height: {height}px; padding: 0 4px 0 8px;
+    background: transparent; border: none; min-height: {height}px; padding: 0 4px 0 8px;
 }}
+{edges}
 ads--CDockWidgetTab:hover {{ background: {c.hover}; }}
 ads--CDockWidgetTab[activeTab="true"] {{ background: {c.terminal}; }}
-ads--CDockWidgetTab[focused="true"] {{ border-{edge}-color: {c.accent}; }}
 ads--CDockWidgetTab QLabel {{
     color: {c.muted}; font-family: {fonts}; font-size: {tabs.font_size}pt;
 }}

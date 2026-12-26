@@ -167,7 +167,9 @@ def test_buttons_and_menu_for_groups_of_tabs(window):
     event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at, bar.mapToGlobal(at))
     QApplication.sendEvent(bar, event)
     menu = QApplication.activePopupWidget()
-    assert list(actions(menu)) == ["Detach group", "Close group", "Close other groups"]
+    assert list(actions(menu)) == [
+        "Tab position", "", "Detach group", "Close group", "Close other groups",
+    ]  # fmt: skip
     actions(menu)["Close other groups"].trigger()  # Not the detached one.
     menu.close()
     assert wait_until(lambda: docks(window) == [*first, pane(window, 4)])

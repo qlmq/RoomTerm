@@ -75,6 +75,16 @@ On the "General" page of the settings, you can have RoomTerm ask before restarti
 
 To move a tab to another window, choose "Move to another window" from its context menu and then the window, or a new one. The shell goes on running, with everything in it. A window left without panes closes. Dragging works only within a window.
 
+### Tab position
+
+The "Appearance" page of the settings has whether tabs are above the terminal, below it or hidden. Single panes can differ: choose "Tab position" from the context menu of the tab, of the free part of its tab bar, or of the pane in the tab list. "Tab position..." in the menu of the icon at the top left does the same for the current pane, which also helps when nothing else is shown to click on.
+
+- Panes set to "Same as in the settings", as all are at first, follow the settings when these change.
+- Tabs that are grouped share one position. A pane you add to a group takes over that of the group, and one you take out keeps it.
+- The positions are kept for the next start and in sessions.
+
+A pane that is alone in a detached window has no tab, whatever you choose.
+
 ### Tab list
 
 The tab list shows all panes of a window, one below the other, with lines between the groups of tabs. Turn it on for all windows on the "Appearance" page of the settings, or for one window with "Show tab list" in the menu of the icon at the top left.
@@ -157,7 +167,7 @@ All of this is on the "Appearance" page of the settings, with a preview:
 
 - Color scheme: for all windows, except those with their own.
 - Terminal, what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
-- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden, the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
+- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden (single panes can [differ](#tab-position)), the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
 
 The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.
 

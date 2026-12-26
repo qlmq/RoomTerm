@@ -43,6 +43,7 @@ from roomterm.appearance import (
     TabStyle,
     load_appearance,
     monospaced_families,
+    tab_positions,
     text_families,
 )
 from roomterm.i18n import tr
@@ -185,11 +186,9 @@ class AppearancePage(SettingsPage):
             "hover": tr("Only under the mouse pointer"),
             "never": tr("Never"),
         })  # fmt: skip
-        self.tab_position = _choice(tabs.position, {
-            "top": tr("Top"),
-            "bottom": tr("Bottom"),
-            "none": tr("Hidden"),
-        })  # fmt: skip
+        self.tab_position = _choice(tabs.position, tab_positions())
+        self.tab_position.setToolTip(tr("Panes can have another one: see the context menu of "
+                                        "their tabs, or of the tab list."))  # fmt: skip
         self.tab_list = QCheckBox(tr("Show the tab list"))
         self.tab_list.setChecked(tabs.has_list)
         # Without tabs, it is what shows and moves the panes. It can be turned off again.

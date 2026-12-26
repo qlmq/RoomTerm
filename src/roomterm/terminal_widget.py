@@ -52,6 +52,8 @@ class TerminalWidget(TerminalView):
         self.last_use = 0  # More than that of the panes used before.
         # Of Claude Code running in it, as last seen, if it does. The pane's icon shows it.
         self.claude_status: str | None = None
+        # Where the tabs of the pane's group are. Empty for that from the settings.
+        self.tab_position = ""
         # To put into its input box once that shows up: the draft and the suggestion.
         self._saved_input: tuple[str | None, str | None] | None = None
         self._sent_draft, self._sent_at = "", 0.0
