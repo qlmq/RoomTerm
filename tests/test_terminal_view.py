@@ -93,11 +93,12 @@ def move(view, point, buttons, modifiers=NONE):
     QApplication.sendEvent(view, event)
 
 
-def turn_wheel(view, notches, point=None):
+def turn_wheel(view, notches, point=None, modifiers=NONE):
     point = point or cell(view, 5, 5)
     event = QWheelEvent(
-        QPointF(point), QPointF(view.mapToGlobal(point)), QPoint(), QPoint(0, 120 * notches),
-        Qt.MouseButton.NoButton, NONE, Qt.ScrollPhase.NoScrollPhase, False,
+        QPointF(point), QPointF(view.mapToGlobal(point)), QPoint(),
+        QPoint(0, round(120 * notches)), Qt.MouseButton.NoButton, modifiers,
+        Qt.ScrollPhase.NoScrollPhase, False,
     )  # fmt: skip
     QApplication.sendEvent(view, event)
     pause(50)
@@ -416,6 +417,26 @@ def test_wheel_in_programs(view):
     show(view, "\x1b[?1000h\x1b[?1006h")
     turn_wheel(view, -1, cell(view, 4, 2))
     assert view.typed_texts == ["\x1b[<65;5;3M"]
+
+
+def test_font_size_with_the_wheel(view):
+    show(view, "".join(f"line {n}\r\n" for n in range(100)) + "\x1b[6 q")
+    cols, place = view.terminal.cols, view.terminal.scrollbar()[1]
+    for _ in range(4):  # Parts of a notch, as from a touchpad.
+        turn_wheel(view, 0.5, modifiers=CTRL)
+    assert view.font_size == 14 and view.terminal.cols < cols
+    # It does not scroll, and the cursor stays as the program wants it.
+    total, offset, shown = view.terminal.scrollbar()
+    assert offset + shown == total and offset >= place and view.terminal.cursor.style == "bar"
+    for notches, size in ((-50, 6), (100, 48), (-36, 12)):
+        turn_wheel(view, notches, modifiers=CTRL)
+        assert view.font_size == size
+    assert view.own_font_size == 0 and view.terminal.cols == cols
+    show(view, "\x1b[?1000h\x1b[?1006h")
+    turn_wheel(view, 1, cell(view, 4, 2), CTRL)
+    assert view.typed_texts == ["\x1b[<80;5;3M"] and view.font_size == 12
+    turn_wheel(view, 1, modifiers=CTRL | SHIFT)
+    assert view.font_size == 13 and len(view.typed_texts) == 1
 
 
 def test_mouse_in_programs(view):

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from roomterm import ghostty_vt as vt
 from roomterm import pasted_images, terminal_glyphs
-from roomterm.appearance import COLOR_SCHEMES, Appearance
+from roomterm.appearance import COLOR_SCHEMES, MAX_FONT_SIZE, MIN_FONT_SIZE, Appearance
 from roomterm.terminal_font import Face
 
 # Around the text, in logical pixels. The scrollbar is in the right one.
@@ -122,6 +122,7 @@ class TerminalView(QWidget):
         self.destroyed.connect(self.terminal.close)
 
         self._appearance = appearance
+        self.own_font_size = 0  # 0 for that from the settings.
         self._apply_appearance()
 
     # Appearance
@@ -132,6 +133,22 @@ class TerminalView(QWidget):
         self._fit()
         self._draw_all()
 
+    @property
+    def font_size(self) -> int:
+        return self.own_font_size or self._appearance.font_size
+
+    def set_font_size(self, size: int) -> None:
+        """Give this terminal its own, or with 0 that from the settings again."""
+        own = 0 if size == self._appearance.font_size else size
+        if own != self.own_font_size:
+            self.own_font_size = own
+            self._load_font()
+            self._fit()
+            self._draw_all()
+
+    def change_font_size(self, step: int) -> None:
+        self.set_font_size(min(max(self.font_size + step, MIN_FONT_SIZE), MAX_FONT_SIZE))
+
     def _apply_appearance(self) -> None:
         appearance = self._appearance
         scheme = COLOR_SCHEMES[appearance.color_scheme]
@@ -140,20 +157,22 @@ class TerminalView(QWidget):
         self._background = QColor(scheme["background"])
         self._selection = QColor(scheme["selection"])
         self._foreground = QColor(scheme["foreground"])
-
-        self._ratio = self.devicePixelRatioF()
-        pixels = appearance.font_size * self.logicalDpiY() / 72 * self._ratio
-        self._faces = [
-            Face(appearance.font_families, pixels, bool(n & vt.BOLD), bool(n & vt.ITALIC))
-            for n in range(4)
-        ]
-        self._cell_width, self._cell_height, self._baseline = self._faces[0].cell()
+        self._load_font()
         # Qt uses ClearType only in images of the format of the screen.
         self._is_grayscale = appearance.antialiasing == "grayscale"
         formats = QImage.Format
         self._image_format = (
             formats.Format_RGBX8888 if self._is_grayscale else formats.Format_RGB32
         )
+
+    def _load_font(self) -> None:
+        self._ratio = self.devicePixelRatioF()
+        families = self._appearance.font_families
+        pixels = self.font_size * self.logicalDpiY() / 72 * self._ratio
+        self._faces = [
+            Face(families, pixels, bool(n & vt.BOLD), bool(n & vt.ITALIC)) for n in range(4)
+        ]
+        self._cell_width, self._cell_height, self._baseline = self._faces[0].cell()
 
     # Output
 
@@ -192,7 +211,7 @@ class TerminalView(QWidget):
 
     def _fit(self) -> None:
         if self.devicePixelRatioF() != self._ratio:
-            self._apply_appearance()
+            self._load_font()
         size = self.grid_size()
         if size != (self.terminal.cols, self.terminal.rows):
             self.terminal.resize(*size, self._cell_width, self._cell_height)
@@ -547,7 +566,7 @@ class TerminalView(QWidget):
                 int(self._cell_height / self._ratio),
             )
         if query == Qt.InputMethodQuery.ImFont:
-            return QFont(self._appearance.font_families, self._appearance.font_size)
+            return QFont(self._appearance.font_families, self.font_size)
         return super().inputMethodQuery(query)
 
     # Copy and paste
@@ -691,6 +710,10 @@ class TerminalView(QWidget):
             button = vt.WHEEL_UP if notches > 0 else vt.WHEEL_DOWN
             for _ in range(abs(notches)):
                 self._report_mouse(vt.MOUSE_PRESS, button, event)
+            return
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self._wheel -= notches * _WHEEL_STEP
+            self.change_font_size(notches)
             return
         # Touchpads send parts of a notch, which are still whole lines.
         step = _WHEEL_STEP / max(1, QApplication.wheelScrollLines())

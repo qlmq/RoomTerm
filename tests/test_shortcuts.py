@@ -39,6 +39,7 @@ def texts(keys):
 DEFAULTS = {
     "new_tab": "Ctrl+Shift+T", "split_right": "Ctrl+Shift+D", "split_down": "Ctrl+Shift+E",
     "close_pane": "Ctrl+Shift+W", "tab_list": "Ctrl+Shift+L", "settings": "Ctrl+,",
+    "zoom_in": "Ctrl++", "zoom_out": "Ctrl+-", "zoom_reset": "Ctrl+0",
 }  # fmt: skip
 
 

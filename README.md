@@ -43,11 +43,19 @@ To remove RoomTerm, delete its folder and the shortcuts. If you added it to the 
 | Close pane (ends its shell) | Ctrl+Shift+W, or middle-click its tab |
 | Reopen closed tab | Middle-click the free part of a tab bar |
 | Show or hide the tab list | Ctrl+Shift+L |
+| Larger or smaller text in the pane | Ctrl++ or Ctrl+-, or Ctrl+mouse wheel |
+| Text size as in the settings | Ctrl+0 |
 | Settings | Ctrl+, |
 | Copy | Ctrl+C with a selection, or right-click |
 | Paste | Ctrl+V, or right-click without a selection |
 
 All keys except those for copying and pasting can be changed on the "Shortcuts" page of the settings. There you can also assign keys to the other commands of the menus, such as reopening a closed tab, renaming a tab, opening a new window or restarting, which have none by default. Programs in the terminal no longer get the keys you assign.
+
+### Text size
+
+The keys change the size of the text in the current pane only, and Ctrl+mouse wheel in the pane under the mouse pointer, as in Windows Terminal. The key with the + works without Shift too. The pane keeps its size for the next start and in sessions, whatever the settings say, until you press Ctrl+0. New panes have the size from the settings.
+
+Programs that use the mouse themselves get the wheel. Hold Shift as well to change the size there.
 
 ### Selecting and pasting
 
@@ -166,7 +174,7 @@ To know about the conversations and what Claude Code is doing, RoomTerm reads th
 All of this is on the "Appearance" page of the settings, with a preview:
 
 - Color scheme: for all windows, except those with their own.
-- Terminal, what is inside the panes: the font and its size, its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
+- Terminal, what is inside the panes: the font and its size (single panes can have [another size](#text-size)), its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
 - Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden (single panes can [differ](#tab-position)), the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
 
 The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.

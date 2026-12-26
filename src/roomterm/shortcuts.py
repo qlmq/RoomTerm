@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
@@ -14,6 +16,9 @@ SETTING = "shortcuts"  # Command ID -> keys, for those that differ from the defa
 
 # Handled by TerminalView.
 _COPY_AND_PASTE = ("Ctrl+C", "Ctrl+V", "Ctrl+Shift+C", "Ctrl+Shift+V", "Shift+Ins")
+
+_VK_OEM_PLUS = 0xBB  # The key with the +, in every layout.
+_MAPVK_VK_TO_CHAR = 2
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,10 @@ def commands() -> list[Command]:
         Command("tab_list", tr("Show tab list"), "Ctrl+Shift+L"),
         Command("tab_position", tr("Tab position...")),
         Command("color_scheme", tr("Color scheme...")),
+        # As in Windows Terminal.
+        Command("zoom_in", tr("Increase font size"), "Ctrl++"),
+        Command("zoom_out", tr("Decrease font size"), "Ctrl+-"),
+        Command("zoom_reset", tr("Reset font size"), "Ctrl+0"),
         Command("new_window", tr("New window")),
         Command("rename_window", tr("Rename window...")),
         Command("sessions", tr("Sessions...")),
@@ -80,6 +89,17 @@ def load() -> dict[str, QKeySequence]:
         is_taken = not keys.isEmpty() and keys in result.values()
         result[command.id] = QKeySequence() if is_taken else keys
     return result
+
+
+def alternatives(keys: QKeySequence, used: Collection[QKeySequence]) -> list[QKeySequence]:
+    """The keys, and the same without Shift if they have a +, which many layouts have only
+    with Shift. Not if that is one of the `used` ones."""
+    text = keys.toString()
+    if not text.endswith("++"):
+        return [keys]
+    sign = ctypes.windll.user32.MapVirtualKeyW(_VK_OEM_PLUS, _MAPVK_VK_TO_CHAR) & 0x7FFF
+    plain = QKeySequence(text[:-1] + chr(sign)) if sign else QKeySequence()
+    return [keys] if plain.isEmpty() or plain in used else [keys, plain]
 
 
 def to_settings(keys: dict[str, QKeySequence]) -> dict[str, dict[str, str]]:

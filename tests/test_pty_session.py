@@ -104,7 +104,9 @@ def test_shells_get_the_variables_from_before_the_start(monkeypatch):
     shell = Shell(ShellProfile("cmd", ["cmd.exe"], env={"RTREPLACED": "own", "RtNew": "too"}))
     shell.session.write("set RT & exit\r")
     assert wait_until(lambda: shell.exit_codes)
-    found = re.findall(r"^(rt\w+)=(.*?)\s*$", shell.text, re.IGNORECASE | re.MULTILINE)
+    # On a busy computer, the console puts sequences for the cursor or title between them.
+    text = re.sub(r"\x1b(\[[\d;?]*[a-zA-Z]|\].*?(\x07|\x1b\\))", "", shell.text)
+    found = re.findall(r"^(rt\w+)=(.*?)\s*$", text, re.IGNORECASE | re.MULTILINE)
     assert found == [("RtMixedCase", "kept"), ("RtNew", "too"), ("RtReplaced", "own")]
 
 

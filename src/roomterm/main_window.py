@@ -27,7 +27,15 @@ from PySide6.QtWidgets import (
 from shiboken6 import getCppPointer
 
 from roomterm import elevation, settings, theme, toolbar, virtual_desktops
-from roomterm.appearance import COLOR_SCHEMES, TAB_POSITIONS, Appearance, is_dark, tab_positions
+from roomterm.appearance import (
+    COLOR_SCHEMES,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    TAB_POSITIONS,
+    Appearance,
+    is_dark,
+    tab_positions,
+)
 from roomterm.claude_sessions import ClaudeSession, find_sessions
 from roomterm.i18n import tr
 from roomterm.lifetime import keep_until_destroyed
@@ -37,7 +45,7 @@ from roomterm.profiles import ShellProfile
 from roomterm.scheme_list import SchemePopup
 from roomterm.session_store import SavedPane, SavedWindow, describe, is_automatic
 from roomterm.settings_dialog import SettingsDialog, save_settings
-from roomterm.shortcuts import commands
+from roomterm.shortcuts import alternatives, commands
 from roomterm.tab_list import DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_WIDTH, Entry, TabList
 from roomterm.terminal_widget import TerminalWidget
 from roomterm.title_bar import command_button, separator, shell_button, space
@@ -123,6 +131,9 @@ class MainWindow(CustomTitleBarWindow):
             "tab_list": self.toggle_tab_list,
             "tab_position": partial(self._show_menu, self._create_position_menu),
             "color_scheme": self._show_schemes,
+            "zoom_in": partial(self._zoom, 1),
+            "zoom_out": partial(self._zoom, -1),
+            "zoom_reset": partial(self._zoom, 0),
             "new_window": lambda: manager.open_window(),
             "rename_window": self.rename,
             "sessions": lambda: manager.show_sessions(self),
@@ -480,7 +491,7 @@ class MainWindow(CustomTitleBarWindow):
     def show_shortcuts(self, shortcuts: dict[str, QKeySequence]) -> None:
         for command, keys in shortcuts.items():
             action = self._commands[command]
-            action.setShortcut(keys)
+            action.setShortcuts(alternatives(keys, shortcuts.values()))
             text = action.text()
             action.setToolTip(text if keys.isEmpty() else f"{text} ({keys.toString()})")
 
@@ -1018,6 +1029,8 @@ class MainWindow(CustomTitleBarWindow):
         if pane:
             if pane.tab_position in TAB_POSITIONS:
                 terminal.tab_position = pane.tab_position
+            if pane.font_size in range(MIN_FONT_SIZE, MAX_FONT_SIZE + 1):
+                terminal.set_font_size(pane.font_size)
             terminal.run(profile, pane.cwd, pane.command, pane.draft, pane.suggestion)
         else:
             terminal.run(profile, folder)
@@ -1168,7 +1181,7 @@ class MainWindow(CustomTitleBarWindow):
             draft, suggestion = terminal.claude_input(can_suggest)
         return SavedPane(
             dock.objectName(), dock.windowTitle(), terminal.profile.name, cwd, command,
-            draft, suggestion, terminal.tab_position,
+            draft, suggestion, terminal.tab_position, terminal.own_font_size,
         )  # fmt: skip
 
     def close_current_pane(self) -> None:
@@ -1217,6 +1230,13 @@ class MainWindow(CustomTitleBarWindow):
             # At the button, or with the keyboard shortcut in the pane.
             is_clicked = self.title_bar.underMouse()
             menu.popup(QCursor.pos() if is_clicked else current.mapToGlobal(QPoint(8, 8)))
+
+    def _zoom(self, step: int, *_) -> None:
+        """Change the font size of the current pane only, or with 0 go back to that from the
+        settings."""
+        if current := self.focused_pane():
+            terminal = current.widget()
+            terminal.change_font_size(step) if step else terminal.set_font_size(0)
 
     def _on_focus_changed(self, _old, new) -> None:
         # The library tells every window of the focused pane, wherever that is.
