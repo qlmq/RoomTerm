@@ -334,7 +334,7 @@ class WindowManager(QObject):
         for window in list(self.windows):
             window.close()
 
-    def _may_quit(self, restart: bool = False) -> bool:
+    def _may_quit(self, restart: bool = False, always_ask: bool = False) -> bool:
         if not self.windows:
             return True
         if restart:
@@ -345,7 +345,8 @@ class WindowManager(QObject):
             question = tr("Claude Code is still working in: {panes}\n"
                           "Quitting interrupts it. Quit anyway?")  # fmt: skip
             always = tr("Quit RoomTerm? This ends the programs in all panes.")
-        if not settings.get(settings.CONFIRM_RESTART if restart else settings.CONFIRM_QUIT, False):
+        setting = settings.CONFIRM_RESTART if restart else settings.CONFIRM_QUIT
+        if not always_ask and not settings.get(setting, False):
             always = ""
         shells = {pid: dock for window in self.windows for pid, dock in window.shells().items()}
         return self._confirm(self.windows[-1], shells, question, always)
@@ -354,16 +355,26 @@ class WindowManager(QObject):
         self, window: MainWindow, panes: Collection[ads.CDockWidget] | None = None
     ) -> bool:
         """Whether to close the panes, or the whole window; asks the user if needed."""
-        shells = window.shells()
+        shells, always = window.shells(), ""
         if panes is not None:
             shells = {pid: dock for pid, dock in shells.items() if dock in panes}
         elif self._quitting or window.is_handed_over or self.is_windows_ending:
             return True  # Already confirmed, or not to be held up.
         elif self.windows == [window]:
-            return self._may_quit()
+            return self._may_quit(always_ask=self._confirms_closing(window))
+        elif self._confirms_closing(window):
+            always = tr("Close this window? This ends the programs in its panes.")
         question = tr("Claude Code is still working in: {panes}\n"
                       "Closing interrupts it. Close anyway?")  # fmt: skip
-        return self._confirm(window, shells, question)
+        return self._confirm(window, shells, question, always)
+
+    @staticmethod
+    def _confirms_closing(window: MainWindow) -> bool:
+        """Whether the user wants to be asked even if Claude Code is not working."""
+        if not settings.get(settings.CONFIRM_CLOSE, False):
+            return False
+        only_several = settings.get(settings.CONFIRM_CLOSE_ONLY_SEVERAL, False)
+        return len(window.terminals()) > (1 if only_several else 0)
 
     def _confirm(
         self,

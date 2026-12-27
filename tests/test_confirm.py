@@ -221,12 +221,66 @@ def test_only_what_is_chosen_is_always_confirmed(manager, questions):
     assert manager.windows == [] and questions == []
 
 
+@pytest.mark.parametrize("only_several", [False, True])
+def test_always_confirming_to_close_a_window(only_several, manager, busy, questions):
+    window = open_window(manager, "a")
+    dialog = SettingsDialog(window, manager.profiles)
+    page = dialog.pages[0]
+    assert not page.confirm_close.isChecked() and not page.only_several.isEnabled()
+    page.confirm_close.click()
+    assert page.only_several.isEnabled() and not page.only_several.isChecked()
+    page.only_several.setChecked(only_several)
+    dialog.accept()
+    page = SettingsDialog(window, manager.profiles).pages[0]
+    assert page.confirm_close.isChecked() and page.only_several.isEnabled()
+    assert page.only_several.isChecked() == only_several
+
+    one, two, empty = (open_window(manager, *names) for names in (["b"], ["c", "d"], []))
+    empty.close()  # Nothing would be lost.
+    assert questions == [] and empty not in manager.windows
+    one.close()
+    assert (one in manager.windows) != only_several and len(questions) == (not only_several)
+    questions.clear()
+    pane(two, "d").setFloating()  # Still one of its panes.
+    two.close()
+    assert two in manager.windows and questions[0].startswith("Close this window?")
+    work_in(busy, pane(two, "c"))  # That question is the more important one.
+    two.close()
+    assert "working in: c\n" in questions[1] and len(questions) == 2
+    busy.clear()
+    questions.answer = YES
+    two.close()
+    assert two not in manager.windows and len(questions) == 3
+
+
+@pytest.mark.parametrize("confirms_quit", [False, True])
+def test_last_window_is_confirmed_once(confirms_quit, manager, questions):
+    settings.update({
+        settings.CONFIRM_CLOSE: True, settings.CONFIRM_CLOSE_ONLY_SEVERAL: True,
+        settings.CONFIRM_QUIT: confirms_quit,
+    })  # fmt: skip
+    window = open_window(manager, "a", "b")
+    window.close()
+    assert window.isVisible() and len(questions) == 1
+    assert questions[0].startswith("Quit RoomTerm?")
+    window._close_pane(pane(window, "b"))
+    window.close()  # With one pane, only quitting may need the question.
+    assert (window in manager.windows) == confirms_quit and len(questions) == 1 + confirms_quit
+
+
+def test_quitting_from_the_menu_is_not_closing_a_window(manager, questions):
+    settings.update({settings.CONFIRM_CLOSE: True})
+    open_window(manager, "a"), open_window(manager, "b")
+    manager.quit()
+    assert manager.windows == [] and questions == []
+
+
 def test_shutting_down_windows_is_not_held_up(manager, busy, questions):
     send = ctypes.windll.user32.SendMessageW
     send.argtypes = wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
     window = open_window(manager, "a")
     work_in(busy, pane(window, "a"))
-    settings.update({settings.CONFIRM_QUIT: True})
+    settings.update({settings.CONFIRM_QUIT: True, settings.CONFIRM_CLOSE: True})
     assert send(int(window.winId()), WM_QUERYENDSESSION, 0, 0) == 1
     assert send(int(window.winId()), WM_ENDSESSION, 0, 0) == 0  # Another program objected.
     window.close()
