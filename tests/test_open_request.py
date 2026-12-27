@@ -12,7 +12,7 @@ import pytest
 
 from roomterm import explorer_menu, open_request, settings
 from roomterm.open_request import PLACES, OpenRequest, parse
-from roomterm.settings_dialog import GeneralPage
+from roomterm.settings_dialog import GeneralPage, SettingsDialog
 from roomterm.single_instance import SingleInstance
 from common import TAB, docks, group, pane, shells_run
 from qt_wait import pause, wait_until
@@ -219,6 +219,52 @@ def test_adding_and_removing_it(monkeypatch, capsys):
     answers.append("y")
     explorer_menu.main()
     assert asked[-1].startswith("Add") and added[-1] == explorer_menu.command()
+
+
+def test_choosing_the_menu_in_the_settings(window, registry, monkeypatch, settings_file):
+    for name in ("added_command", "add", "remove"):
+        original = getattr(explorer_menu, name)
+        monkeypatch.setattr(explorer_menu, name, lambda original=original: original(registry))
+
+    def choose(*clicks, close=SettingsDialog.accept):
+        dialog = SettingsDialog(window, window.manager.profiles)
+        box = dialog.pages[0].in_explorer
+        was = box.isChecked()
+        for _ in clicks:
+            box.click()
+        close(dialog)
+        return was
+
+    command = explorer_menu.command()
+    assert not choose("on", close=SettingsDialog.reject)
+    assert explorer_menu.added_command() is None
+    assert not choose("on")
+    assert explorer_menu.added_command() == command
+    assert choose()  # Shown as it is, and left alone.
+    assert explorer_menu.added_command() == command
+    assert choose("off")
+    assert explorer_menu.added_command() is None
+    # That of a RoomTerm in another folder stays until this one is chosen.
+    winreg.SetValue(registry, explorer_menu.KEYS[0] + r"\command", winreg.REG_SZ, "other")
+    assert not choose()
+    assert explorer_menu.added_command() == "other"
+    assert not choose("on")
+    assert explorer_menu.added_command() == command
+
+
+def test_menu_that_cannot_be_changed(window, monkeypatch, settings_file):
+    def fail():
+        raise PermissionError("not allowed")
+
+    messages = []
+    monkeypatch.setattr(explorer_menu, "is_added", lambda: False)
+    monkeypatch.setattr(explorer_menu, "add", fail)
+    monkeypatch.setattr("roomterm.settings_dialog.report", lambda *args: messages.append(args))
+    dialog = SettingsDialog(window, window.manager.profiles)
+    dialog.show()
+    dialog.pages[0].in_explorer.click()
+    dialog.accept()
+    assert len(messages) == 1 and dialog.isVisible() and not settings_file.exists()
 
 
 def test_command_for_explorer(folder):

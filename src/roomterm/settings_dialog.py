@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from roomterm import clicks, i18n, settings, shortcuts, theme, toolbar
+from roomterm import clicks, explorer_menu, i18n, settings, shortcuts, theme, toolbar
 from roomterm.appearance import (
     MAX_FONT_SIZE,
     MAX_TAB_FONT_SIZE,
@@ -78,6 +78,9 @@ class SettingsPage(QWidget):
         """What to save, as keys and values of settings.json."""
         return {}
 
+    def save_elsewhere(self) -> None:
+        """Save what is not in settings.json. Raises OSError on failure."""
+
 
 class GeneralPage(SettingsPage):
     def __init__(self, profiles: ProfileSet) -> None:
@@ -106,6 +109,12 @@ class GeneralPage(SettingsPage):
         form.addRow(tr("New tab"), self.new_tab)
         form.addRow("", _note(tr("The default shell is also used when no pane is open. Splits "
                                  "use the shell of the current pane.")))  # fmt: skip
+        # Not in settings.json: explorer-menu.bat can change it too.
+        self._was_in_explorer = explorer_menu.is_added()
+        self.in_explorer = QCheckBox(tr("\"Open in RoomTerm\" in the right-click menu of folders"))
+        self.in_explorer.setChecked(self._was_in_explorer)
+        form.addRow(tr("Explorer"), self.in_explorer)
+        form.addRow("", _note(tr("In Windows 11, it is under \"Show more options\".")))
         self.folder_place = _choice(settings.get(settings.OPEN_FOLDER_IN, DEFAULT_PLACE), {
             "window": tr("New window"),
             "tab": tr("Tab of the active window"),
@@ -114,9 +123,8 @@ class GeneralPage(SettingsPage):
             "down": tr("Split down in the active window"),
         })  # fmt: skip
         form.addRow(tr("Open folders in"), self.folder_place)
-        form.addRow("", _note(tr("For folders from the right-click menu of Explorer, which "
-                                 "explorer-menu.bat adds, and from the command roomterm, "
-                                 "which can also choose another place.")))  # fmt: skip
+        form.addRow("", _note(tr("For folders from the menu of Explorer, and from the command "
+                                 "roomterm, which can also choose another place.")))  # fmt: skip
         self.confirm_restart = QCheckBox(tr("Restart RoomTerm"))
         self.confirm_restart.setChecked(settings.get(settings.CONFIRM_RESTART, False))
         self.confirm_quit = QCheckBox(tr("Quit RoomTerm"))
@@ -140,6 +148,12 @@ class GeneralPage(SettingsPage):
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
             settings.RESTORE_CLAUDE_INPUT: self.claude_input.isChecked(),
         }
+
+    def save_elsewhere(self) -> None:
+        # Unless changed here, it stays, also if it is for a RoomTerm in another folder.
+        if self.in_explorer.isChecked() != self._was_in_explorer:
+            explorer_menu.add() if self.in_explorer.isChecked() else explorer_menu.remove()
+            self._was_in_explorer = self.in_explorer.isChecked()
 
 
 class AppearancePage(SettingsPage):
@@ -605,8 +619,13 @@ class SettingsDialog(QDialog):
 
     def accept(self) -> None:
         values: dict[str, Any] = {}
-        for page in self.pages:
-            values |= page.values()
+        try:
+            for page in self.pages:
+                values |= page.values()
+                page.save_elsewhere()
+        except OSError as error:
+            _report_unsaved(self, error)
+            return
         if save_settings(self, values):
             super().accept()
 
@@ -628,9 +647,13 @@ def save_settings(parent: QWidget, values: dict[str, Any]) -> bool:
     try:
         settings.update(values)
     except OSError as error:
-        report(parent, tr("The settings could not be saved:\n{error}"), error)
+        _report_unsaved(parent, error)
         return False
     return True
+
+
+def _report_unsaved(parent: QWidget, error: OSError) -> None:
+    report(parent, tr("The settings could not be saved:\n{error}"), error)
 
 
 class _NumberBox(QSpinBox):

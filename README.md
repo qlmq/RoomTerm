@@ -25,13 +25,13 @@ The first start takes a while, since the libraries have to be downloaded.
 
 After that, double-click `make-shortcut.bat` to create a shortcut in this folder that starts RoomTerm without a console window. It asks whether to create one on the desktop and in the Start menu too. Run it again after moving the folder or recreating `.venv`.
 
-To open folders from Explorer, double-click `explorer-menu.bat`. It adds "Open in RoomTerm" to their right-click menu, in Windows 11 under "Show more options". Run it again to remove it, or after moving the folder of RoomTerm.
+To open folders from Explorer, turn on "Open in RoomTerm" on the "General" page of the settings, which adds it to their right-click menu. In Windows 11, it is under "Show more options". Turn it on again after moving the folder of RoomTerm. `explorer-menu.bat` adds and removes it too, without starting RoomTerm.
 
 Starting RoomTerm while it is running opens a new window. Otherwise, all windows of the last time are restored.
 
 To update, quit RoomTerm, run `git pull`, and start it once with `uv run roomterm`, which updates the libraries too. If you downloaded the ZIP, extract the new one and move your `data/` folder, which has the settings and layouts, into it.
 
-To remove RoomTerm, delete its folder and the shortcuts. If you added it to the menu of Explorer, remove it there first with `explorer-menu.bat`. That entry in the registry is the only thing RoomTerm stores anywhere else.
+To remove RoomTerm, delete its folder and the shortcuts. If you added it to the menu of Explorer, remove it there first in the settings or with `explorer-menu.bat`. That entry in the registry is the only thing RoomTerm stores anywhere else.
 
 ## Usage
 

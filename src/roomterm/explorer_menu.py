@@ -1,7 +1,7 @@
 """Adds RoomTerm to the right-click menu of folders in Explorer, or removes it again.
 
-Run through explorer-menu.bat in the repository root. This is the only thing RoomTerm
-stores outside of its own folder: for the user alone, in the registry.
+Done by the settings window, or by explorer-menu.bat in the repository root. This is the
+only thing RoomTerm stores outside of its own folder: for the user alone, in the registry.
 """
 
 from __future__ import annotations
@@ -40,6 +40,12 @@ def added_command(root: int = winreg.HKEY_CURRENT_USER) -> str | None:
         return None
 
 
+def is_added() -> bool:
+    """False also if it is there for a RoomTerm in another folder, or for this one before it
+    was moved."""
+    return (added_command() or "").casefold() == command().casefold()
+
+
 def add(root: int = winreg.HKEY_CURRENT_USER) -> None:
     for name in KEYS:
         with winreg.CreateKey(root, name) as key:
@@ -61,11 +67,10 @@ def main() -> None:
     _app = QCoreApplication([])  # For the translations.
     i18n.load(i18n.saved_language())
     entry = f'"{tr("Open in RoomTerm")}"'
-    if added_command() == command():
+    if is_added():
         if _confirm(f"Remove {entry} from the right-click menu of folders?"):
             remove()
             print("Removed.")
-    # It may be there for a RoomTerm in another folder, or for this one before it was moved.
     elif _confirm(f"Add {entry} to the right-click menu of folders?"):
         add()
         print("Added. In Windows 11, it is under \"Show more options\".")
