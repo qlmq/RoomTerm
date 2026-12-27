@@ -197,6 +197,8 @@ To go back to the initial layout, delete `data/session.json` while RoomTerm is c
 
 All settings and layouts are kept in `data/` in the folder of RoomTerm, which Git ignores.
 
+Unexpected errors are written to `data/errors.log`, which helps when reporting a problem. The file stays on your computer. It can contain names of folders, so look through it before you share it.
+
 ## Session manager
 
 Choose "Sessions..." from the menu of the icon at the top left. Double-click a window or session, or press Enter, to open it.
@@ -233,6 +235,7 @@ The main files in `src/roomterm/`:
 - `window_manager.py`: manages the windows, and saves and restores them together
 - `main_window.py`: a single window, with docking by `PySide6-QtAds`
 - `single_instance.py`, `open_request.py`: has a second start open a window or a folder in the RoomTerm already running
+- `error_log.py`: keeps unexpected errors in `data/errors.log`
 - `explorer_menu.py`: adds RoomTerm to the menu of folders in Explorer
 - `elevation.py`: starts RoomTerm as administrator, for windows with these rights
 - `native_frame.py`, `title_bar.py`: the title bar combined with the toolbar. The frame, shadow and snapping stay those of Windows

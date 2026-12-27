@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +10,16 @@ import PySide6QtAds as ads
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
-from roomterm import clicks, elevation, settings, shortcuts, theme, toolbar, virtual_desktops
+from roomterm import (
+    clicks,
+    elevation,
+    error_log,
+    settings,
+    shortcuts,
+    theme,
+    toolbar,
+    virtual_desktops,
+)
 from roomterm.appearance import Appearance, load_appearance
 from roomterm.claude_sessions import find_sessions, shells_with_claude
 from roomterm.i18n import tr
@@ -386,7 +394,7 @@ class WindowManager(QObject):
                 save_session(self._session_path, states)
                 self._saved = states
             except OSError as error:  # Tried again next time, and reported on closing.
-                print(f"session not saved: {error}", file=sys.stderr)
+                error_log.write(f"session not saved: {error}")
 
     def _save(self, states: list[SavedWindow]) -> None:
         if self._session_path is None:
@@ -402,7 +410,7 @@ class WindowManager(QObject):
         try:
             self.library.add(kind, states)
         except OSError as error:
-            print(f"session not kept: {error}", file=sys.stderr)
+            error_log.write(f"session not kept: {error}")
 
     def _update_named(self, states: list[SavedWindow]) -> None:
         for state in states:
@@ -410,7 +418,7 @@ class WindowManager(QObject):
                 try:
                     self.library.update_window(state.session, state.slot, state)
                 except OSError as error:
-                    print(f"named session not updated: {error}", file=sys.stderr)
+                    error_log.write(f"named session not updated: {error}")
 
     def states(self) -> list[SavedWindow]:
         """The current state of all windows, in the order of `windows`."""

@@ -199,6 +199,8 @@ RoomTerm は特定のプログラム専用ではありませんが、[Claude Cod
 
 設定や配置のファイルは、すべて RoomTerm のフォルダーの `data/` に置きます（Git の管理対象外）。
 
+想定外のエラーは `data/errors.log` に記録します。不具合を報告するときの手がかりになります。このファイルがどこかに送られることはありません。フォルダー名などが含まれることがあるので、人に渡す前に中身を確かめてください。
+
 ## セッションマネージャー
 
 左上のアイコンのメニューの「セッション...」で開きます。ウィンドウやセッションを選んでダブルクリックするか、Enter を押すと開きます。
@@ -235,6 +237,7 @@ uv run python -m roomterm.translation_check --missing fr   # 足りない項目�
 - `window_manager.py`: 複数のウィンドウの管理と、まとめての保存・復元
 - `main_window.py`: 1つのウィンドウと、`PySide6-QtAds` によるドッキング
 - `single_instance.py`, `open_request.py`: 二重起動の検出（起動中の RoomTerm に、ウィンドウやフォルダーを開いてもらう）
+- `error_log.py`: 想定外のエラーの `data/errors.log` への記録
 - `explorer_menu.py`: エクスプローラーのフォルダーのメニューへの登録
 - `elevation.py`: 管理者のウィンドウのために、RoomTerm を管理者として起動
 - `native_frame.py`, `title_bar.py`: ツールバーと一体化したタイトルバー（枠・影・スナップは Windows 標準のまま）

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
@@ -26,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import getCppPointer
 
-from roomterm import elevation, settings, theme, toolbar, virtual_desktops
+from roomterm import elevation, error_log, settings, theme, toolbar, virtual_desktops
 from roomterm.appearance import (
     COLOR_SCHEMES,
     MAX_FONT_SIZE,
@@ -1100,7 +1099,7 @@ class MainWindow(CustomTitleBarWindow):
             self.dock_manager.addDockWidget(ads.RightDockWidgetArea, dock)
         # On failure the panes simply stay side by side as added above.
         if not self.dock_manager.restoreState(saved.dock_state):
-            print("saved layout could not be applied", file=sys.stderr)
+            error_log.write("saved layout could not be applied")
         if self._list_dock.dockAreaWidget() is None:  # Saved before it was in the layout.
             self.dock_manager.addDockWidget(ads.LeftDockWidgetArea, self._list_dock)
             self._list_dock.toggleView(False)  # Its tab is hidden still, unlike the list.

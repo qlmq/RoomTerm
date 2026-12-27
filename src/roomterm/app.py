@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 # None of these may import Qt, which takes far longer than asking a RoomTerm already running.
-from roomterm import elevation
+from roomterm import elevation, error_log
 from roomterm.open_request import parse
-from roomterm.paths import DATA_DIR, SESSION_FILE
+from roomterm.paths import DATA_DIR, ERROR_LOG_FILE, SESSION_FILE
 from roomterm.single_instance import SingleInstance
 
 # How long one thread may keep the others waiting. The default of 5 ms lets drawing hold
@@ -30,6 +30,7 @@ def configure_qt() -> None:
 
 
 def main() -> int:
+    error_log.start(ERROR_LOG_FILE)
     for_admin = elevation.from_arguments(sys.argv[1:])
     request = parse(sys.argv[1:]) if for_admin == elevation.Request() else None
     # Not in the folder to open: Python and the search for a shell's program would also
@@ -61,7 +62,7 @@ def main() -> int:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RoomTerm")
     theme.apply(app, load_appearance())
     if problem := i18n.load(i18n.saved_language()):
-        print(f"translation not loaded: {problem}", file=sys.stderr)
+        error_log.write(f"translation not loaded: {problem}")
     try:
         profiles = load_profiles()
     except (OSError, ValueError, KeyError, TypeError) as error:
