@@ -79,7 +79,7 @@ Click the icon at the top left for a menu of the window and RoomTerm itself. "Re
 
 The menu also restarts or quits RoomTerm. Both apply to all windows. The window's close button closes only that window.
 
-On the "General" page of the settings, you can have RoomTerm ask before restarting, quitting or closing a window. For windows, you can limit this to those with more than one pane. Closing the last window also counts as quitting. Windows without panes and detached windows close without this question.
+On the "General" page of the settings, you can have RoomTerm ask before restarting, quitting or closing a window. For windows, you can limit this to those with more than one pane, and extend it to detached windows. Closing the last window also counts as quitting. Windows without panes close without this question.
 
 To move a tab to another window, choose "Move to another window" from its context menu and then the window, or a new one. The shell goes on running, with everything in it. A window left without panes closes. Dragging works only within a window.
 

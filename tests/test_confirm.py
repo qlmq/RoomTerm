@@ -229,11 +229,13 @@ def test_always_confirming_to_close_a_window(only_several, manager, busy, questi
     assert not page.confirm_close.isChecked() and not page.only_several.isEnabled()
     page.confirm_close.click()
     assert page.only_several.isEnabled() and not page.only_several.isChecked()
+    assert page.also_detached.isEnabled() and not page.also_detached.isChecked()
+    page.also_detached.setChecked(only_several)
     page.only_several.setChecked(only_several)
     dialog.accept()
     page = SettingsDialog(window, manager.profiles).pages[0]
     assert page.confirm_close.isChecked() and page.only_several.isEnabled()
-    assert page.only_several.isChecked() == only_several
+    assert page.only_several.isChecked() == page.also_detached.isChecked() == only_several
 
     one, two, empty = (open_window(manager, *names) for names in (["b"], ["c", "d"], []))
     empty.close()  # Nothing would be lost.
@@ -251,6 +253,69 @@ def test_always_confirming_to_close_a_window(only_several, manager, busy, questi
     questions.answer = YES
     two.close()
     assert two not in manager.windows and len(questions) == 3
+
+
+def detach(window, *names):
+    """Put these panes into a detached window of their own."""
+    first, *others = (pane(window, name) for name in names)
+    first.setFloating()
+    for dock in others:
+        window.dock_manager.addDockWidgetTabToArea(dock, first.dockAreaWidget())
+    pause(50)
+    return first.floatingDockContainer()
+
+
+@pytest.mark.parametrize("only_several", [False, True])
+def test_always_confirming_to_close_a_detached_window(only_several, manager, busy, questions):
+    settings.update({
+        settings.CONFIRM_CLOSE: True, settings.CONFIRM_CLOSE_DETACHED: True,
+        settings.CONFIRM_CLOSE_ONLY_SEVERAL: only_several,
+    })  # fmt: skip
+    window = open_window(manager, *"abcdefg")
+    one, two = detach(window, "b"), detach(window, "c", "d")
+    two.close()
+    pause(20)
+    assert questions == ["Close the detached window with these panes: c, d?\n"
+                         "This ends their programs."]  # fmt: skip
+    assert two.isVisible() and len(titles(window)) == 7
+    questions.clear()
+    one.close()
+    pause(20)
+    assert len(questions) == (not only_several) and ("b" in titles(window)) != only_several
+    questions.clear()
+
+    work_in(busy, pane(window, "d"))  # That question is the more important one.
+    two.close()
+    pause(20)
+    assert "working in: d\n" in questions.pop() and questions == []
+    busy.clear()
+    # Closing tabs is not closing the window, even if none is left in it.
+    middle_click(window, pane(window, "c"))
+    pause(20)
+    middle_click(window, pane(window, "d"))
+    use_menu(window, pane(window, "f"), "Close Others")
+    pause(20)
+    assert questions == [] and not {"a", "c", "d", "e", "g"} & {*titles(window)}
+
+    questions.answer = YES
+    window.add_pane(TAB).setWindowTitle("h")
+    last = detach(window, "f", "h")
+    last.close()
+    pause(50)
+    assert len(questions) == 1 and not {"f", "h"} & {*titles(window)}
+
+
+def test_detached_windows_are_confirmed_only_if_chosen(manager, questions):
+    window = open_window(manager, "a", "b", "c", "d")
+    detached = detach(window, "a", "b")
+    settings.update({settings.CONFIRM_CLOSE: True})
+    detached.close()
+    pause(50)
+    assert questions == [] and titles(window) == ["c", "d"]
+    settings.update({settings.CONFIRM_CLOSE: False, settings.CONFIRM_CLOSE_DETACHED: True})
+    detach(window, "c", "d").close()
+    pause(50)
+    assert questions == [] and titles(window) == []
 
 
 @pytest.mark.parametrize("confirms_quit", [False, True])

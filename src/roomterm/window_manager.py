@@ -352,29 +352,43 @@ class WindowManager(QObject):
         return self._confirm(self.windows[-1], shells, question, always)
 
     def may_close(
-        self, window: MainWindow, panes: Collection[ads.CDockWidget] | None = None
+        self,
+        window: MainWindow,
+        panes: Collection[ads.CDockWidget] | None = None,
+        is_detached_window: bool = False,
     ) -> bool:
-        """Whether to close the panes, or the whole window; asks the user if needed."""
+        """Whether to close the panes, which may be all of a detached window, or the whole
+        window; asks the user if needed."""
         shells, always = window.shells(), ""
         if panes is not None:
             shells = {pid: dock for pid, dock in shells.items() if dock in panes}
+            if (
+                is_detached_window
+                and not self.is_windows_ending
+                and settings.get(settings.CONFIRM_CLOSE_DETACHED, False)
+                and self._confirms_closing(len(panes))
+            ):
+                names = ", ".join(dock.windowTitle() for dock in panes)
+                always = tr("Close the detached window with these panes: {panes}?\n"
+                            "This ends their programs.").format(panes=names)  # fmt: skip
         elif self._quitting or window.is_handed_over or self.is_windows_ending:
             return True  # Already confirmed, or not to be held up.
         elif self.windows == [window]:
-            return self._may_quit(always_ask=self._confirms_closing(window))
-        elif self._confirms_closing(window):
+            return self._may_quit(always_ask=self._confirms_closing(len(window.terminals())))
+        elif self._confirms_closing(len(window.terminals())):
             always = tr("Close this window? This ends the programs in its panes.")
         question = tr("Claude Code is still working in: {panes}\n"
                       "Closing interrupts it. Close anyway?")  # fmt: skip
         return self._confirm(window, shells, question, always)
 
     @staticmethod
-    def _confirms_closing(window: MainWindow) -> bool:
-        """Whether the user wants to be asked even if Claude Code is not working."""
+    def _confirms_closing(panes: int) -> bool:
+        """Whether to ask before closing a window with so many panes, even if Claude Code
+        is not working."""
         if not settings.get(settings.CONFIRM_CLOSE, False):
             return False
         only_several = settings.get(settings.CONFIRM_CLOSE_ONLY_SEVERAL, False)
-        return len(window.terminals()) > (1 if only_several else 0)
+        return panes > (1 if only_several else 0)
 
     def _confirm(
         self,

@@ -133,10 +133,13 @@ class GeneralPage(SettingsPage):
         self.confirm_close.setChecked(settings.get(settings.CONFIRM_CLOSE, False))
         self.only_several = QCheckBox(tr("Only with more than one pane"))
         self.only_several.setChecked(settings.get(settings.CONFIRM_CLOSE_ONLY_SEVERAL, False))
-        self.only_several.setEnabled(self.confirm_close.isChecked())
-        self.confirm_close.toggled.connect(self.only_several.setEnabled)
+        self.also_detached = QCheckBox(tr("Also detached windows"))
+        self.also_detached.setChecked(settings.get(settings.CONFIRM_CLOSE_DETACHED, False))
+        for box in (self.only_several, self.also_detached):
+            box.setEnabled(self.confirm_close.isChecked())
+            self.confirm_close.toggled.connect(box.setEnabled)
         form.addRow(tr("Always confirm"), _row(self.confirm_restart, self.confirm_quit))
-        form.addRow("", _row(self.confirm_close, self.only_several))
+        form.addRow("", _row(self.confirm_close, self.only_several, self.also_detached))
         form.addRow("", _note(tr("Otherwise, RoomTerm asks only while Claude Code is working. "
                                  "Closing the last window also quits.")))  # fmt: skip
         self.claude_input = QCheckBox(tr("Bring back the input after a restart"))
@@ -155,6 +158,7 @@ class GeneralPage(SettingsPage):
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
             settings.CONFIRM_CLOSE: self.confirm_close.isChecked(),
             settings.CONFIRM_CLOSE_ONLY_SEVERAL: self.only_several.isChecked(),
+            settings.CONFIRM_CLOSE_DETACHED: self.also_detached.isChecked(),
             settings.RESTORE_CLAUDE_INPUT: self.claude_input.isChecked(),
         }
 

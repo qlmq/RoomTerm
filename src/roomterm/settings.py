@@ -17,7 +17,9 @@ HIDDEN_SHELLS = "hidden_shells"  # Names of profiles without a toolbar button.
 CONFIRM_RESTART = "always_confirm_restart"
 CONFIRM_QUIT = "always_confirm_quit"
 CONFIRM_CLOSE = "always_confirm_closing_windows"
-CONFIRM_CLOSE_ONLY_SEVERAL = "confirm_closing_only_several_panes"  # Limits the one above.
+# These two have no effect without the one above.
+CONFIRM_CLOSE_ONLY_SEVERAL = "confirm_closing_only_several_panes"
+CONFIRM_CLOSE_DETACHED = "confirm_closing_detached_windows"
 RESTORE_CLAUDE_INPUT = "restore_claude_input"  # With the panes; see `claude_input`.
 TAB_LIST_WIDTH = "tab_list_width"  # In pixels, as last dragged.
 

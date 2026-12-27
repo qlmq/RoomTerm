@@ -77,6 +77,7 @@ class MainWindow(CustomTitleBarWindow):
         self.is_handed_over = False  # To a window of the administrator.
         self._desktop = ""
         self._closing_panes: list[ads.CDockWidget] = []  # Asked to close.
+        self._closes_detached = False  # They are asked to because their window is.
         self._closed_panes: list[SavedPane] = []  # The one closed last comes last.
         self.session: str | None = None  # The named session it belongs to.
         self.slot = 0
@@ -402,6 +403,7 @@ class MainWindow(CustomTitleBarWindow):
     def _on_floating_created(self, floating: ads.CFloatingDockContainer) -> None:
         set_caption_color(int(floating.winId()), self.colors.chrome)
         floating.addActions(self.actions())  # The shortcuts.
+        floating.installEventFilter(self)
         self._refresh_tab_list_soon()
         self._keyboard_timer.start()  # That of the tab list has no use for it.
         if self.manager.is_elevated:
@@ -846,7 +848,8 @@ class MainWindow(CustomTitleBarWindow):
 
     def _close_requested_panes(self) -> None:
         docks, self._closing_panes = self._closing_panes, []
-        if self._closing or not self.manager.may_close(self, docks):
+        is_window, self._closes_detached = self._closes_detached, False
+        if not docks or self._closing or not self.manager.may_close(self, docks, is_window):
             return
         for dock in docks:
             # Its shell may have ended meanwhile, which closes it too.
@@ -889,7 +892,14 @@ class MainWindow(CustomTitleBarWindow):
             dock.setWindowTitle(title or self._unused_title(dock.widget().profile, dock))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Sees the events of the tabs, of the bars they are on, and of the docking areas."""
+        """Sees the events of the tabs, of the bars they are on, of the docking areas, and of
+        the detached windows."""
+        if isinstance(watched, ads.CFloatingDockContainer):
+            if event.type() == QEvent.Type.Close and not self._closing:
+                # The library will now ask its panes to close, one after the other.
+                self._closes_detached = True
+                QTimer.singleShot(0, self, self._close_requested_panes)
+            return False
         if isinstance(watched, ads.CDockAreaWidget):
             if event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.ParentChange):
                 self._refresh_tab_list_soon()  # The list has the order of the places.
