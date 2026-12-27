@@ -28,6 +28,10 @@ of a scheme's colors.
 [uucode](https://github.com/jacobsandlund/uucode) (MIT). The license files are in the
 same folder, and `versions.json` tells where the library comes from.
 
+`src/roomterm/conpty.py` starts the console in the same way as `winconpty.cpp` of
+[Windows Terminal](https://github.com/microsoft/terminal), under the MIT License. Its text
+is below, at Campbell.
+
 ## Campbell
 
 Source: https://github.com/microsoft/terminal

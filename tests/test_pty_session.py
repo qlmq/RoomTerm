@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from roomterm import conpty
 from roomterm.claude_sessions import _parent_pids
 from roomterm.conpty import ConPty
 from roomterm.profiles import ShellProfile
@@ -143,6 +144,34 @@ def test_console_made_in_advance_is_used():
     assert wait_until(lambda: re.search(r"\b31\s\D+\b101\s", shell.text))
     assert len(children() - before) == 2  # The console and the shell.
     shell.session.close()
+    assert wait_until(lambda: not children() - before)
+
+
+def test_no_program_starts_with_the_busy_cursor(monkeypatch):
+    flags = []
+
+    def create_process(*args, original=conpty._kernel32.CreateProcessW):
+        flags.append(args[8]._obj.dwFlags)
+        return original(*args)
+
+    monkeypatch.setattr(conpty._kernel32, "CreateProcessW", create_process)
+    monkeypatch.setattr(conpty._kernel32, "CreatePseudoConsole", None)  # Would show it.
+    shell = Shell()
+    is_ready = shell.wait_for(">")
+    shell.session.close()
+    assert is_ready
+    assert [bool(flag & 0x80) for flag in flags] == [True, True]  # STARTF_FORCEOFFFEEDBACK
+
+
+def test_console_starts_even_if_the_driver_refuses(monkeypatch):
+    # The way without the busy cursor is not documented, and may stop working some day.
+    monkeypatch.setattr(conpty._ntdll, "NtOpenFile", lambda *_: -0x3FFFFFDE)
+    before = children()
+    shell = Shell()
+    shell.session.write("mode con\r")
+    has_size = wait_until(lambda: re.search(r"\b31\s\D+\b101\s", shell.text))
+    shell.session.close()
+    assert has_size
     assert wait_until(lambda: not children() - before)
 
 
