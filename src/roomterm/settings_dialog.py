@@ -5,8 +5,10 @@ To add a page, write a `SettingsPage` and list it in `SettingsDialog`.
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -17,10 +19,12 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QKeySequenceEdit,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -50,7 +54,7 @@ from roomterm.i18n import tr
 from roomterm.messages import report
 from roomterm.native_frame import set_caption_color
 from roomterm.open_request import DEFAULT_PLACE
-from roomterm.profiles import ProfileSet
+from roomterm.profiles import ProfileSet, find_folder
 from roomterm.scheme_list import STYLE_DELAY_MS, SchemeList
 from roomterm.terminal_widget import TerminalPreview
 
@@ -75,7 +79,8 @@ class SettingsPage(QWidget):
     title = ""
 
     def values(self) -> dict[str, Any]:
-        """What to save, as keys and values of settings.json."""
+        """What to save, as keys and values of settings.json. Raises OSError if it is not
+        usable."""
         return {}
 
     def save_elsewhere(self) -> None:
@@ -109,6 +114,15 @@ class GeneralPage(SettingsPage):
         form.addRow(tr("New tab"), self.new_tab)
         form.addRow("", _note(tr("The default shell is also used when no pane is open. Splits "
                                  "use the shell of the current pane.")))  # fmt: skip
+        self.initial_folder = QLineEdit(settings.get(settings.INITIAL_FOLDER, ""))
+        self.initial_folder.setPlaceholderText(str(Path.home()))
+        self.initial_folder.setClearButtonEnabled(True)
+        browse = QPushButton(tr("Browse..."))
+        browse.setAutoDefault(False)
+        browse.clicked.connect(self._browse)
+        form.addRow(tr("Initial folder"), _wide_row(self.initial_folder, browse))
+        form.addRow("", _note(tr("New panes start in this folder, or in your home folder if none "
+                                 "is set.")))  # fmt: skip
         # Not in settings.json: explorer-menu.bat can change it too.
         self._was_in_explorer = explorer_menu.is_added()
         self.in_explorer = QCheckBox(tr("\"Open in RoomTerm\" in the right-click menu of folders"))
@@ -153,6 +167,7 @@ class GeneralPage(SettingsPage):
             i18n.LANGUAGE_SETTING: self.language.currentData(),
             settings.DEFAULT_SHELL: self.default_shell.currentText(),
             settings.NEW_TAB_USES_DEFAULT: self.new_tab.currentData(),
+            settings.INITIAL_FOLDER: self._checked_folder(),
             settings.OPEN_FOLDER_IN: self.folder_place.currentData(),
             settings.CONFIRM_RESTART: self.confirm_restart.isChecked(),
             settings.CONFIRM_QUIT: self.confirm_quit.isChecked(),
@@ -167,6 +182,23 @@ class GeneralPage(SettingsPage):
         if self.in_explorer.isChecked() != self._was_in_explorer:
             explorer_menu.add() if self.in_explorer.isChecked() else explorer_menu.remove()
             self._was_in_explorer = self.in_explorer.isChecked()
+
+    def _typed_folder(self) -> str:
+        return self.initial_folder.text().strip(' "')  # Explorer copies paths with quotes.
+
+    def _checked_folder(self) -> str:
+        """Raises OSError if a folder was typed that does not exist."""
+        folder = self._typed_folder()
+        # The one saved before may be on a drive that is not there just now.
+        if folder and self.initial_folder.isModified() and not find_folder(folder):
+            message = tr("The initial folder was not found: {folder}")
+            raise FileNotFoundError(message.format(folder=folder))
+        return folder
+
+    def _browse(self) -> None:
+        start = find_folder(self._typed_folder()) or str(Path.home())
+        if chosen := QFileDialog.getExistingDirectory(self, tr("Initial folder"), start):
+            self.initial_folder.setText(os.path.normpath(chosen))
 
 
 class AppearancePage(SettingsPage):
@@ -737,7 +769,7 @@ def _group(title: str, rows: dict[str, QHBoxLayout]) -> QWidget:
     return group
 
 
-def _wide_row(box: QComboBox, *others: QWidget) -> QHBoxLayout:
+def _wide_row(box: QWidget, *others: QWidget) -> QHBoxLayout:
     """The box takes all the room that the others leave."""
     layout = QHBoxLayout()
     layout.setSpacing(6)

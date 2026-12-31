@@ -14,17 +14,18 @@ from roomterm.json_files import read_json
 class ShellProfile:
     name: str
     command: list[str]
-    cwd: str = "~"
+    cwd: str = ""  # Empty for the folder from the settings.
     env: dict[str, str] = field(default_factory=dict)
     icon: str = ""
 
     @property
     def working_directory(self) -> str:
-        """Start directory, or the home directory if the configured one is missing."""
-        path = Path(self.cwd or "~")  # As it is first: a folder can really be called %TEMP%.
-        if not path.is_dir():
-            path = Path(os.path.expandvars(path)).expanduser()
-        return str(path if path.is_dir() else Path.home())
+        """Where to start: its own folder, or else that from the settings, or the home
+        directory if there is neither."""
+        for path in (self.cwd, settings.get(settings.INITIAL_FOLDER, "")):
+            if path and (folder := find_folder(path)):
+                return folder
+        return str(Path.home())
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,17 @@ class ProfileSet:
     def find(self, name: str) -> ShellProfile:
         """The named profile, or the default if it no longer exists."""
         return next((p for p in self.profiles if p.name == name), self.default)
+
+
+def find_folder(path: str) -> str | None:
+    """The folder with this full path, in which `~` and environment variables can be used.
+    None if it is missing."""
+    # As it is first: a folder can really be called %TEMP%.
+    for folder in (Path(path), Path(os.path.expanduser(os.path.expandvars(path)))):
+        # Others would be looked for in the folder of RoomTerm itself.
+        if folder.is_absolute() and folder.is_dir():
+            return str(folder)
+    return None
 
 
 def load_profiles() -> ProfileSet:

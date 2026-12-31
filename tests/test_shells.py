@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDialog, QFileDialog, QPushButton
 
 from roomterm import paths, settings, shells, theme
 from roomterm.profiles import ShellProfile, load_profiles
@@ -51,12 +53,76 @@ def test_own_profile_without_a_usable_command(command):
 
 def test_folder_to_start_in(tmp_path, monkeypatch):
     monkeypatch.setenv("WORK", str(tmp_path))
-    home = str(Path.home())
-    for cwd, folder in (
-        ("~", home), ("", home), ("gone", home), ("%WORK%", str(tmp_path)),
-        (str(tmp_path), str(tmp_path)),
+    (tmp_path / "chosen").mkdir()
+    home, work, chosen = str(Path.home()), str(tmp_path), str(tmp_path / "chosen")
+    for initial, default in (
+        ("", home), ("~", home), (chosen, chosen), (r"%WORK%\chosen", chosen),
+        ("gone", home), (work + "gone", home),
+        ("C:", home),  # That is the current folder of the drive.
     ):  # fmt: skip
-        assert ShellProfile("X", ["x"], cwd).working_directory == folder
+        settings.update({settings.INITIAL_FOLDER: initial})
+        for cwd, folder in (
+            ("~", home), ("%WORK%", work), (work, work), ("", default), (None, default),
+            ("gone", default),
+        ):  # fmt: skip
+            assert ShellProfile("X", ["x"], cwd).working_directory == folder, (initial, cwd)
+
+
+def test_new_panes_start_in_the_initial_folder(window, tmp_path):
+    def folders(window):
+        terminals = window.terminals()
+        assert wait_until(lambda: all(terminal.cwd for terminal in terminals))
+        return [terminal.cwd for terminal in terminals]
+
+    home, chosen, other = str(Path.home()), str(tmp_path / "chosen"), str(tmp_path / "other")
+    for folder in chosen, other:
+        Path(folder).mkdir()
+    window.add_pane(TAB)
+    assert folders(window) == [home]
+    settings.update({settings.INITIAL_FOLDER: chosen})  # From the next pane on.
+    window.add_pane(TAB)
+    window.add_pane(RIGHT)
+    window.add_pane(TAB, ShellProfile("Own", ["cmd.exe"], cwd=other))
+    window.add_pane(TAB, folder=other)
+    assert folders(window) == [home, chosen, chosen, other, other]
+    window.manager.open_window()
+    assert folders(window.manager.windows[-1]) == [chosen]
+
+
+def test_choosing_the_initial_folder(window, tmp_path, monkeypatch):
+    messages, starts, answers = [], [], ["C:/Windows", ""]
+    monkeypatch.setattr("roomterm.settings_dialog.report", lambda *args: messages.append(args))
+    monkeypatch.setattr(
+        QFileDialog, "getExistingDirectory",
+        lambda _parent, _title, start: starts.append(start) or answers.pop(0),
+    )  # fmt: skip
+
+    def choose(text=None, browse=0):
+        """What was in the field before, and whether the settings could be saved."""
+        dialog = SettingsDialog(window, window.manager.profiles)
+        page = dialog.pages[0]
+        field, before = page.initial_folder, page.initial_folder.text()
+        if text is not None:
+            field.selectAll()
+            QTest.keyClicks(field, text)
+        for _ in range(browse):
+            next(b for b in page.findChildren(QPushButton) if b.text() == "Browse...").click()
+        dialog.accept()
+        return before, dialog.result() == QDialog.DialogCode.Accepted
+
+    chosen = tmp_path / "chosen"
+    chosen.mkdir()
+    assert choose() == ("", True)
+    assert choose(f'"{chosen}"') == ("", True)  # As Explorer copies it.
+    assert choose(f"{chosen}x") == (str(chosen), False)
+    assert "not found" in str(messages[0][-1]) and len(messages) == 1
+    assert choose(browse=2) == (str(chosen), True)  # Canceled the second time.
+    assert starts == [str(chosen), r"C:\Windows"]
+    assert choose(str(chosen)) == (r"C:\Windows", True)
+    chosen.rmdir()  # Does not keep the user from changing other settings.
+    assert choose() == (str(chosen), True)
+    assert choose("%SystemRoot%") == (str(chosen), True)
+    assert settings.get(settings.INITIAL_FOLDER, "") == "%SystemRoot%" and len(messages) == 1
 
 
 def test_every_profile_has_an_icon():

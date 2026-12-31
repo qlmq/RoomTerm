@@ -115,7 +115,9 @@ The toolbar in the title bar has a button for each shell found on your computer:
 
 New tabs and splits use the same shell as the current pane. For new tabs, you can choose the default shell instead. That and the default shell itself can be changed on the "General" page of the settings.
 
-Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd`, the folder to start in, and `env`, environment variables to add, are optional. Restart RoomTerm to have changes take effect.
+New panes start in your home folder, or in another one that you choose as the initial folder on the same page. WSL always starts in its own home folder.
+
+Add your own shells in `data/profiles.json`. One with the same `name` as a shell that was found replaces it. `cwd`, a folder to start in instead of the initial folder, and `env`, environment variables to add, are optional. Restart RoomTerm to have changes take effect.
 
 ```json
 {
