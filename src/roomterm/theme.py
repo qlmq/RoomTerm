@@ -132,6 +132,11 @@ ads--CDockWidgetTab[edge="{edge}"] {{
     border-{edge}-left-radius: 6px; border-{edge}-right-radius: 6px;
 }}
 ads--CDockWidgetTab[edge="{edge}"][focused="true"] {{ border-{edge}-color: {c.accent}; }}
+ads--CDockWidgetTab[edge="{edge}"][outlined="true"] {{
+    border-{edge}-color: {c.accent};
+    border-left: 1px solid {c.accent}; border-right: 1px solid {c.accent};
+    padding: 0 3px 0 7px;  /* As wide as the others. */
+}}
 """ for edge in ("top", "bottom"))
     return f"""
 ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,

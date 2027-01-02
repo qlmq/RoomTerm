@@ -177,7 +177,7 @@ All of this is on the "Appearance" page of the settings, with a preview:
 
 - Color scheme: for all windows, except those with their own.
 - Terminal, what is inside the panes: the font and its size (single panes can have [another size](#text-size)), its antialiasing (grayscale as in Windows Terminal, or ClearType), and the shape and blinking of the cursor.
-- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden (single panes can [differ](#tab-position)), the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never.
+- Window: the font of the interface (menus, settings and other dialogs), and the tabs. For these you can choose whether they are above the terminal, below it or hidden (single panes can [differ](#tab-position)), the font (that of the interface unless you choose another), the height, and whether they show their close button always, only under the mouse pointer, or never. In windows that show more than one pane, a line around the current pane and its tab marks where you type; it can be turned off.
 
 The color scheme and what is under "Window" are tried on the window as you select them; Cancel goes back. What is under "Terminal" changes only the preview until you choose OK, which applies it to the open panes too.
 

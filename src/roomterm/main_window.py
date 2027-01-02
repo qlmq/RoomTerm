@@ -46,6 +46,7 @@ from roomterm.session_store import SavedPane, SavedWindow, describe, is_automati
 from roomterm.settings_dialog import SettingsDialog, save_settings
 from roomterm.shortcuts import alternatives, commands
 from roomterm.tab_list import DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_WIDTH, Entry, TabList
+from roomterm.terminal_view import Outline
 from roomterm.terminal_widget import TerminalWidget
 from roomterm.title_bar import command_button, separator, shell_button, space
 
@@ -104,6 +105,10 @@ class MainWindow(CustomTitleBarWindow):
         self._list_timer.timeout.connect(self._refresh_tab_list)
         self._keyboard_timer = QTimer(self, singleShot=True, interval=_KEYBOARD_DELAY_MS)
         self._keyboard_timer.timeout.connect(self._return_keyboard)
+        self._outline_timer = QTimer(self, singleShot=True, interval=0)
+        self._outline_timer.timeout.connect(self._show_outline)
+        # Also tells when another program or a dialog comes to the front.
+        QApplication.instance().focusWindowChanged.connect(self._show_outline_soon)
         for changed in (
             self.dock_manager.dockWidgetAdded,
             self.dock_manager.dockWidgetRemoved,
@@ -219,6 +224,48 @@ class MainWindow(CustomTitleBarWindow):
             ]
             for group in self._groups()
         ], self.manager.appearance.tabs)  # fmt: skip
+
+    def _show_outline_soon(self, *_) -> None:
+        if not self._closing:
+            self._outline_timer.start()
+
+    def _show_outline(self) -> None:
+        """Draw a line around the pane in use and its tab."""
+        if self._closing:
+            return
+        outlined = self._pane_to_outline()
+        for dock in self._docks():
+            is_outlined = dock is outlined
+            if is_outlined or dock.tabWidget().property("outlined"):
+                self._set_for_style(dock.tabWidget(), "outlined", is_outlined)
+            dock.widget().show_outline(self._outline_of(dock) if is_outlined else None)
+
+    def _pane_to_outline(self) -> ads.CDockWidget | None:
+        """The one that gets what is typed, if the window shows others to tell it from."""
+        if not self.appearance.has_outline:
+            return None
+        active = QApplication.activeWindow()
+        dialog = QApplication.activeModalWidget()
+        if dialog and dialog is active and dialog.parent() is self:
+            # Typing goes on there afterwards. In the settings, it shows what is chosen.
+            used = self.focused_pane()
+            active = used.window() if used else None
+        shown = [dock for dock in self._docks() if dock.isCurrentTab() and dock.window() is active]
+        return max(shown, key=_last_use) if len(shown) > 1 else None
+
+    def _outline_of(self, dock: ads.CDockWidget) -> Outline:
+        area, terminal, tab = dock.dockAreaWidget(), dock.widget(), dock.tabWidget()
+        bar = area.titleBar()
+        if bar.height() == 0:
+            return Outline(self.colors.accent)
+        start = tab.mapTo(area, QPoint()).x()
+        end = start + tab.width()
+        # Of many tabs, this one can be out of sight.
+        tabs = bar.tabBar()
+        first = tabs.mapTo(area, QPoint()).x()
+        start, end = max(start, first), min(end, first + tabs.width())
+        left = terminal.mapTo(area, QPoint()).x()
+        return Outline(self.colors.accent, tab.property("edge"), (start - left, end - left))
 
     def _arrange_list(self) -> None:
         """Keep the list in a place of its own, and in its size when others come and go."""
@@ -349,6 +396,7 @@ class MainWindow(CustomTitleBarWindow):
         area.currentChanged.connect(self._refresh_tab_list_soon)
         for changed in (bar.tabBar().tabMoved, bar.tabBar().tabInserted):
             changed.connect(self._refresh_tab_list_soon)
+        bar.tabBar().horizontalScrollBar().valueChanged.connect(self._show_outline_soon)
         self._refresh_tab_list_soon()
 
     def _place_all_tabs(self) -> None:
@@ -373,10 +421,10 @@ class MainWindow(CustomTitleBarWindow):
         for dock in docks:
             dock.widget().tab_position = position
         self._show_bar(area, position or default, [dock.tabWidget() for dock in docks])
+        self._show_outline_soon()
 
-    @staticmethod
     def _show_bar(
-        area: ads.CDockAreaWidget, position: str, tabs: Iterable[ads.CDockWidgetTab] = ()
+        self, area: ads.CDockAreaWidget, position: str, tabs: Iterable[ads.CDockWidgetTab] = ()
     ) -> None:
         is_below = position == "bottom"
         directions = QBoxLayout.Direction
@@ -387,11 +435,16 @@ class MainWindow(CustomTitleBarWindow):
         area.titleBar().setMaximumHeight(0 if position == "none" else QWIDGETSIZE_MAX)
         edge = "bottom" if is_below else "top"
         for tab in tabs:
-            if tab.property("edge") != edge:  # For the style.
-                tab.setProperty("edge", edge)
-                tab.updateStyle()
-                # Or else its text would stay as far from the old edge.
-                QApplication.sendEvent(tab, QEvent(QEvent.Type.StyleChange))
+            self._set_for_style(tab, "edge", edge)
+
+    @staticmethod
+    def _set_for_style(tab: ads.CDockWidgetTab, name: str, value: str | bool) -> None:
+        """Set a property that the style of the tabs asks for."""
+        if tab.property(name) != value:
+            tab.setProperty(name, value)
+            tab.updateStyle()
+            # Or else its text would stay as far from the old edge.
+            QApplication.sendEvent(tab, QEvent(QEvent.Type.StyleChange))
 
     def set_tab_position(self, dock: ads.CDockWidget, position: str) -> None:
         """Set where the tabs of the pane's group are, or with "" follow the settings."""
@@ -424,6 +477,7 @@ class MainWindow(CustomTitleBarWindow):
         self.appearance = appearance = replace(appearance, color_scheme=scheme, tabs=tabs)
         for terminal in self.terminals():
             terminal.set_appearance(appearance)
+        self._show_outline_soon()
         style = (
             self.color_scheme, scheme, is_app_dark, appearance.tabs, appearance.ui_font_family,
         )  # fmt: skip
@@ -663,6 +717,7 @@ class MainWindow(CustomTitleBarWindow):
         is_left_behind = any(is_active_but_hidden(window) for window in floating)
         if active in windows:
             self._mark_used(windows[active])  # Not told by the library if it chose the same one.
+            self._show_outline_soon()
         elif shown and (is_left_behind or active in (self, *floating)):
             self._activate_pane(shown[-1])  # Without panes, that one has no use for it.
         elif is_left_behind:
@@ -928,6 +983,8 @@ class MainWindow(CustomTitleBarWindow):
             return True
         elif event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self._show_close_button(watched, event.type() == QEvent.Type.Enter)
+        elif event.type() in (QEvent.Type.Move, QEvent.Type.Resize):
+            self._show_outline_soon()  # It is open where the tab is.
         return super().eventFilter(watched, event)
 
     def _on_tab_clicked(self, dock: ads.CDockWidget, click: str) -> None:

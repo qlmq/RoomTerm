@@ -53,7 +53,9 @@ def test_every_scheme_is_complete():
 def test_saved_values_are_checked():
     assert load_appearance() == Appearance()
     tabs = TabStyle("Georgia", 11, 40, "hover")
-    chosen = Appearance("Consolas", 15, "cleartype", "Nord", "bar", False, tabs, "Georgia", 12)
+    chosen = Appearance(
+        "Consolas", 15, "cleartype", "Nord", "bar", False, tabs, "Georgia", 12, False
+    )
     settings.update(chosen.to_settings())
     assert load_appearance() == chosen
     settings.update({
@@ -61,6 +63,7 @@ def test_saved_values_are_checked():
         "cursor_style": "star", "cursor_blink": "no",
         "tab_font_family": 3, "tab_font_size": 900, "tab_height": 1,
         "tab_close_button": "sometimes", "ui_font_family": 3, "ui_font_size": 900,
+        "pane_outline": "no",
     })  # fmt: skip
     tabs = TabStyle("", 24, 22, "always")
     assert load_appearance() == Appearance(font_size=48, tabs=tabs, ui_font_size=16)

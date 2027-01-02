@@ -35,6 +35,7 @@ TAB_HEIGHT = "tab_height"  # In pixels.
 TAB_CLOSE_BUTTON = "tab_close_button"
 TAB_POSITION = "tab_position"
 TAB_LIST = "tab_list"  # Whether it is shown.
+PANE_OUTLINE = "pane_outline"  # Around the pane in use.
 
 MIN_FONT_SIZE, MAX_FONT_SIZE = 6, 48
 MAX_UI_FONT_SIZE = 16
@@ -86,6 +87,7 @@ class Appearance:
     tabs: TabStyle = TabStyle()
     ui_font_family: str = ""  # Of menus, dialogs and so on.
     ui_font_size: int = 9
+    has_outline: bool = True  # Around the pane in use, if several are in view.
 
     def to_settings(self) -> dict[str, Any]:
         return {
@@ -97,6 +99,7 @@ class Appearance:
             CURSOR_BLINK: self.cursor_blink,
             UI_FONT_FAMILY: self.ui_font_family,
             UI_FONT_SIZE: self.ui_font_size,
+            PANE_OUTLINE: self.has_outline,
             **self.tabs.to_settings(),
         }
 
@@ -130,6 +133,7 @@ def load_appearance() -> Appearance:
         tabs=_load_tab_style(),
         ui_font_family=settings.get(UI_FONT_FAMILY, default.ui_font_family),
         ui_font_size=min(max(ui_size, MIN_FONT_SIZE), MAX_UI_FONT_SIZE),
+        has_outline=settings.get(PANE_OUTLINE, default.has_outline),
     )
 
 

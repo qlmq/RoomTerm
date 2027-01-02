@@ -254,6 +254,9 @@ class AppearancePage(SettingsPage):
         self.tab_position.currentIndexChanged.connect(
             lambda: self.tab_position.currentData() == "none" and self.tab_list.setChecked(True)
         )
+        self.outline = QCheckBox(tr("Draw a line around it"))
+        self.outline.setChecked(saved.has_outline)
+        self.outline.setToolTip(tr("Only in windows that show more than one pane."))
         self.close_button.setToolTip(tr("Tabs can also be closed from their context menu or "
                                         "with the keyboard shortcut."))  # fmt: skip
 
@@ -272,6 +275,7 @@ class AppearancePage(SettingsPage):
             tr("Tab font"): _wide_row(self.tab_font_family, self.tab_font_size),
             tr("Tab height"): _row(self.tab_height),
             tr("Close button of tabs"): _row(self.close_button),
+            tr("Current pane"): _row(self.outline),
         })  # fmt: skip
         groups = QHBoxLayout()
         groups.setSpacing(24)
@@ -295,6 +299,7 @@ class AppearancePage(SettingsPage):
             self.close_button.currentIndexChanged,
             self.tab_position.currentIndexChanged,
             self.tab_list.toggled,
+            self.outline.toggled,
         ):
             changed.connect(lambda: self.style_changed.emit())
         for changed in (
@@ -322,6 +327,7 @@ class AppearancePage(SettingsPage):
                 position=self.tab_position.currentData(),
                 has_list=self.tab_list.isChecked(),
             ),
+            has_outline=self.outline.isChecked(),
         )
 
     def chosen(self) -> Appearance:

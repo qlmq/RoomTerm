@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import dataclass
 from functools import lru_cache
 
 from PySide6.QtCore import (
@@ -13,6 +14,7 @@ from PySide6.QtCore import (
     QMimeData,
     QPointF,
     QRect,
+    QRectF,
     QSize,
     Qt,
     QTimer,
@@ -80,6 +82,15 @@ _BUTTONS = {
 }
 
 
+@dataclass(frozen=True)
+class Outline:
+    """A line around the terminal. Towards its tab it is open, to go on around that."""
+
+    color: str
+    edge: str = "top"  # The one with the tab.
+    tab: tuple[int, int] = (0, 0)  # From where to where it is there, if it is shown.
+
+
 class TerminalView(QWidget):
     typed = Signal(str)  # What the shell is to get: typed, pasted or answered.
     resized = Signal(int, int)
@@ -109,6 +120,7 @@ class TerminalView(QWidget):
         self._drag: str | None = None  # "text", "slider" or "program".
         self._drag_offset = 0
         self._is_block = False  # The selection being made.
+        self._outline: Outline | None = None
         self._autoscroll_lines = 0
         self._pointer = QPointF()
 
@@ -148,6 +160,11 @@ class TerminalView(QWidget):
 
     def change_font_size(self, step: int) -> None:
         self.set_font_size(min(max(self.font_size + step, MIN_FONT_SIZE), MAX_FONT_SIZE))
+
+    def show_outline(self, outline: Outline | None) -> None:
+        if outline != self._outline:
+            self._outline = outline
+            self.update()
 
     def _apply_appearance(self) -> None:
         appearance = self._appearance
@@ -381,6 +398,25 @@ class TerminalView(QWidget):
             self._paint_cursor(painter)
         painter.restore()
         self._paint_scrollbar(painter)
+        if self._outline:
+            self._paint_outline(painter, self._outline)
+
+    def _paint_outline(self, painter: QPainter, outline: Outline) -> None:
+        """In the margins, so that it takes no room from the text."""
+        line = max(1, round(self._ratio)) / self._ratio  # Whole pixels.
+        width, height = self.width(), self.height()
+        start, end = outline.tab
+        across = [(0, width)]
+        if start < end:  # The lines at the sides of the tab end in the corners.
+            across = [(0, start + line), (end - line, width)]
+        top, bottom = 0, height - line
+        tab_side, other = (bottom, top) if outline.edge == "bottom" else (top, bottom)
+        color = QColor(outline.color)
+        for left, right in across:
+            painter.fillRect(QRectF(left, tab_side, right - left, line), color)
+        painter.fillRect(QRectF(0, other, width, line), color)
+        for x in (0, width - line):
+            painter.fillRect(QRectF(x, 0, line, height), color)
 
     def _paint_hint(self, painter: QPainter) -> None:
         """For what a pane shows that is not from the program."""
