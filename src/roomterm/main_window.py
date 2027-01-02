@@ -660,7 +660,7 @@ class MainWindow(CustomTitleBarWindow):
 
     def mark_claude(self, shells: dict[int, str], step: int) -> None:
         """Show by their icons in which panes Claude Code runs, and its status:
-        see `shells_with_claude`. `step` is that of the turning icon."""
+        see `shells_with_claude`. `step` is that of the turning icons."""
         for dock in self._docks():
             terminal = dock.widget()
             status = shells.get(terminal.session.pid)
@@ -668,9 +668,9 @@ class MainWindow(CustomTitleBarWindow):
                 terminal.set_claude_status(status)
                 self._show_icon(dock, step)
 
-    def turn_working_icons(self, step: int) -> None:
+    def turn_icons(self, step: int) -> None:
         for dock in self._docks():
-            if dock.widget().claude_status == "busy":
+            if dock.widget().claude_status in ("busy", "shell"):
                 self._show_icon(dock, step)
 
     def _show_icon(self, dock: ads.CDockWidget, step: int) -> None:
@@ -683,7 +683,7 @@ class MainWindow(CustomTitleBarWindow):
             case "waiting":
                 icon = theme.icon("claude-waiting")
             case "shell":  # Done, but a command it started goes on in the background.
-                icon = theme.icon("claude-shell")
+                icon = theme.background_icon(step)
             case _:
                 icon = theme.icon("claude")
         dock.setIcon(icon)
@@ -1108,7 +1108,7 @@ class MainWindow(CustomTitleBarWindow):
         dock = ads.CDockWidget(self.dock_manager, title)
         dock.setObjectName(pane_id)
         dock.setWidget(terminal, ads.CDockWidget.ForceNoScrollArea)
-        self._show_icon(dock, self.manager.working_step)
+        self._show_icon(dock, self.manager.turning_step)
         dock.setFeature(ads.CDockWidget.DockWidgetDeleteOnClose, True)
         dock.setFeature(ads.CDockWidget.CustomCloseHandling, True)
         dock.closeRequested.connect(partial(self._on_close_requested, dock))

@@ -162,7 +162,7 @@ Administrator windows are not saved, and so not restored at the next start. A wi
 
 RoomTerm is not made for any one program, but it has some extras for [Claude Code](https://claude.com/claude-code):
 
-- The tab it runs in has its mark as the icon. The mark turns while Claude Code is working, has a blue dot while it waits for your answer or permission, and a green one while only a command goes on in the background.
+- The tab it runs in has its mark as the icon. The mark turns while Claude Code is working, has a blue dot while it waits for your answer or permission, and a turning green ring while only a command goes on in the background.
 - Its conversations are restored with the windows, reopened tabs and sessions. RoomTerm runs `claude --resume` in the same folder, without the options Claude Code was started with.
 - What was in its input box can come back too: turn on "Bring back the input after a restart" on the "General" page of the settings. A text you had not sent yet is put into the box again, but not sent. If the box was empty, the suggestion shown there comes back, which Tab or → accepts. Text that does not fit in the box, or with pasted images or shortened pastes, is not kept.
 - While Claude Code is working, RoomTerm asks before you close its pane or window, restart or quit.

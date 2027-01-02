@@ -270,20 +270,26 @@ QDialog {{ background: {c.dialog}; }}
 _TILE_COLORS = {"wsl": "#c26a10", "git": "#c8402a"}
 _OWN_TILE_COLOR = "#23786f"
 
-WORKING_STEPS = 10  # Of a turn of `working_icon`.
+TURNING_STEPS = 10  # Of a full turn of the icons below.
 
 
 def working_icon(step: int) -> QIcon:
     """The mark of Claude Code, turning: a ray in front, and the others fading behind it."""
     rays = "".join(
-        f'<path d="M8 4.6V1.4" transform="rotate({(step - behind) % WORKING_STEPS * 36} 8 8)" '
+        f'<path d="M8 4.6V1.4" transform="rotate({(step - behind) % TURNING_STEPS * 36} 8 8)" '
         f'opacity="{max(1 - behind * 0.12, 0.15):.2f}"/>'
-        for behind in range(WORKING_STEPS)
+        for behind in range(TURNING_STEPS)
     )
     return QIcon(_render(
         '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" '
         f'stroke="#d97757" stroke-width="1.8" stroke-linecap="round">{rays}</svg>'
     ))  # fmt: skip
+
+
+def background_icon(step: int) -> QIcon:
+    """The mark of Claude Code, with a ring that turns: a command goes on."""
+    svg = (_ICONS / "claude-shell.svg").read_text(encoding="utf-8")
+    return QIcon(_render(svg.replace("rotate(0 ", f"rotate({step * 360 // TURNING_STEPS} ")))
 
 
 def shell_icon(profile: ShellProfile) -> QIcon:

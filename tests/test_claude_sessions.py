@@ -137,7 +137,7 @@ def test_what_is_read_of_a_session(start, tmp_path, claude):
 def test_tabs_show_what_claude_is_doing(window, tmp_path, claude):
     manager = window.manager
     manager._claude_timer.setInterval(50)
-    manager._working_timer.setInterval(20)
+    manager._turning_timer.setInterval(20)
     docks = [window.add_pane(TAB) for _ in range(2)]
     assert wait_until(lambda: shells_run(window))
 
@@ -150,18 +150,18 @@ def test_tabs_show_what_claude_is_doing(window, tmp_path, claude):
 
     run_claude(docks[1].widget(), tmp_path / "project", claude)
     assert wait_until(lambda: marked(window) == ["Shell (2)"])
-    # The mark turns while it is working.
     file, = (claude / "sessions").glob("*.json")
     idle = json.loads(file.read_text())
-    file.write_text(json.dumps(idle | {"status": "busy"}))
-    turning, seen = {theme.working_icon(n).cacheKey() for n in range(theme.WORKING_STEPS)}, set()
-    assert wait_until(lambda: seen.add(docks[1].icon().cacheKey()) or seen >= turning)
-    for status in ("waiting", "shell"):  # For the user, or for a command in the background.
+    # The mark turns while it is working, and a ring while only a command goes on.
+    for status, icon in (("busy", theme.working_icon), ("shell", theme.background_icon)):
         file.write_text(json.dumps(idle | {"status": status}))
-        assert wait_until(lambda: marked(window, f"claude-{status}") == ["Shell (2)"])
-        assert not manager._working_timer.isActive()
-    file.write_text(json.dumps(idle | {"status": "something new"}))
-    assert wait_until(lambda: marked(window) == ["Shell (2)"])
+        turning, seen = {icon(n).cacheKey() for n in range(theme.TURNING_STEPS)}, set()
+        assert len(turning) == theme.TURNING_STEPS
+        assert wait_until(lambda: seen.add(docks[1].icon().cacheKey()) or seen >= turning)
+    for status, name in (("waiting", "claude-waiting"), ("something new", "claude")):
+        file.write_text(json.dumps(idle | {"status": status}))
+        assert wait_until(lambda: marked(window, name) == ["Shell (2)"])
+        assert not manager._turning_timer.isActive()
 
     # Also right after moving to another window.
     window.move_pane(docks[1])
@@ -172,7 +172,7 @@ def test_tabs_show_what_claude_is_doing(window, tmp_path, claude):
     assert picture(docks[0]) == picture(other._docks()[0])  # That of the shell again.
     other.close()
     window.close()
-    assert not manager._claude_timer.isActive() and not manager._working_timer.isActive()
+    assert not manager._claude_timer.isActive() and not manager._turning_timer.isActive()
 
 
 def test_processes_are_listed_only_if_needed_and_once(claude, monkeypatch):
